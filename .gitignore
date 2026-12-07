@@ -1,9 +1,3 @@
-node_modules/
-dist/
-*.log
-.DS_Store
-
-# Local env files; .env.example is the committed template
+node_modules
+dist
 .env
-.env.*
-!.env.example
