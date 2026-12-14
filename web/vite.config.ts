@@ -8,9 +8,10 @@ export default defineConfig({
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   server: {
-    // Forward /api to the Hono server once it exists (see .env.example)
+    // Forward /api to the Hono server in ../server (see .env.example).
+    // 127.0.0.1, not localhost: the server listens on IPv4 loopback only.
     proxy: {
-      '/api': { target: 'http://localhost:3000', changeOrigin: true },
+      '/api': { target: 'http://127.0.0.1:3001', changeOrigin: true },
     },
   },
 })

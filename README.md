@@ -4,6 +4,7 @@ Track the movies you want to see and the ones you've watched, rate and take note
 
 | Folder | What it is |
 |---|---|
-| [web/](web/) | Vue 3 + Vite frontend. Runs on sample data until the server exists. See [web/README.md](web/README.md). |
+| [web/](web/) | Vue 3 + Vite frontend. See [web/README.md](web/README.md). |
+| [server/](server/) | Hono + TypeScript API (TMDB, SQLite; Claude optional). See [server/README.md](server/README.md). |
 
-The API server will live in `server/`.
+Run both: `npm run dev` in `server/` and in `web/`, with `VITE_USE_MOCKS=false` in `web/.env`.

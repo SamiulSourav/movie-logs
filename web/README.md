@@ -8,7 +8,7 @@ cp .env.example .env   # VITE_USE_MOCKS=true runs without a backend
 npm run dev
 ```
 
-Set `VITE_USE_MOCKS=false` once the server is running on port 3000; Vite proxies `/api` to it.
+Set `VITE_USE_MOCKS=false` once the server in [../server](../server) is running (port 3001); Vite proxies `/api` to it.
 
 ## Layers
 

@@ -1,0 +1,24 @@
+import { Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
+import { logger } from 'hono/logger'
+import { libraryRoutes } from './routes/library'
+import { movies } from './routes/movies'
+import { recommendations } from './routes/recommendations'
+
+export const app = new Hono().basePath('/api')
+
+app.use(logger())
+
+app.get('/health', (c) => c.json({ ok: true }))
+app.route('/movies', movies)
+app.route('/library', libraryRoutes)
+app.route('/recommendations', recommendations)
+
+// The frontend shows `message` from every error body (web/src/api/client.ts).
+app.notFound((c) => c.json({ message: `No route for ${c.req.method} ${c.req.path}` }, 404))
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ message: err.message }, err.status)
+  console.error(err) // unexpected: log the details, don't send them to the browser
+  return c.json({ message: 'Something went wrong on the server.' }, 500)
+})
