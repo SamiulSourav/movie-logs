@@ -26,7 +26,7 @@ npm run test:watch
 
 Vitest runs the app in-process against an in-memory SQLite database and a fake TMDB (`test/helpers.ts`), so tests need no network, keys or running server.
 
-- `test/api.test.ts`: every endpoint, including sign-in, sessions and the wrong-password throttle, validation, and TMDB failures.
+- `test/api.test.ts`: every endpoint, including sign-in, sessions, both sign-in limits, validation, and TMDB failures.
 - `test/suggest.test.ts`: the free suggestion ranking.
 - `test/config.test.ts`: settings validation.
 
@@ -44,7 +44,7 @@ The response shapes are the DTOs in [web/src/types/index.ts](../web/src/types/in
 | `POST /api/recommendations` `{ mood?, count? }` | `RecommendationBatch`; 400 under 3 ratings, 422 if nothing new is left to suggest, 429 while one is already generating |
 | `GET /api/recommendations/latest` | `RecommendationBatch`, 404 before the first one |
 | `GET /api/auth/session` | `AuthSession` (`{ authenticated }`), public |
-| `POST /api/auth/login` `{ password }` | 204 and sets the session cookie; 401 wrong password; 429 after 10 wrong tries in 15 minutes |
+| `POST /api/auth/login` `{ password }` | 204 and sets the session cookie; 401 wrong password; 429 after 10 wrong tries in 15 minutes, or (on Cloudflare) more than 5 attempts a minute from one IP |
 | `POST /api/auth/logout` | 204, clears the cookie |
 | `GET /api/health` | `{ ok: true }`, public |
 
@@ -103,4 +103,4 @@ One-time setup, as GitHub repository secrets (Settings → Secrets and variables
 
 To try the Cloudflare runtime locally first: `cp .dev.vars.example .dev.vars`, fill it in, build the frontend once (`npm run build` in `web/`), then run `npm run dev:cf`. It uses a local D1 copy on port 3001, so the Vite proxy works with it too.
 
-The wrong-password throttle is kept in memory per Worker instance. If you add your own domain to Cloudflare, also add a rate limiting rule for `/api/auth/login` (Security → WAF).
+Sign-in is limited per IP in two ways. On Cloudflare, the `LOGIN_LIMITER` rate limit binding in `wrangler.jsonc` allows 5 attempts a minute, counted across Worker instances (Cloudflare counts per location, which is enough to stop password guessing). Everywhere, an in-memory throttle blocks an IP for 15 minutes after 10 wrong passwords. If the binding is missing or fails, sign-in falls back to the in-memory throttle and logs why.
