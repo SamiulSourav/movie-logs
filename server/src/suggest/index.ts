@@ -1,5 +1,4 @@
 // Picks the suggestion source from SUGGESTIONS in .env: "tmdb" (free, the default) or "claude" (billed per request).
-import { randomUUID } from 'node:crypto'
 import { config } from '../config'
 import type { LibraryEntry, RecommendationBatch } from '../types'
 import { suggestWithClaude } from './claude'
@@ -15,5 +14,5 @@ export async function recommend(
     config.SUGGESTIONS === 'claude'
       ? await suggestWithClaude(entries, count, mood)
       : await suggestFromTmdb(entries, count, mood, new Set(previous?.items.map((i) => i.movie.tmdbId)))
-  return { id: randomUUID(), createdAt: new Date().toISOString(), items }
+  return { id: crypto.randomUUID(), createdAt: new Date().toISOString(), items }
 }

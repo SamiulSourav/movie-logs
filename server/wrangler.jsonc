@@ -1,0 +1,44 @@
+// Cloudflare Worker: serves the built frontend (../web/dist) and the API (/api/*) on one domain.
+// Setup and deploy steps: see README.md -> "Deploy to Cloudflare".
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "movie-logs",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"assets": {
+		"directory": "../web/dist",
+		"not_found_handling": "single-page-application", // refreshing /movie/123 serves index.html
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "movie-logs",
+			// Replace with the id printed by `npx wrangler d1 create movie-logs` before the first deploy.
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "movie_logs",
+			"database_name": "movie-logs",
+			"database_id": "98a94296-ce75-43cd-b969-a0e031d9335d",
+			"remote": true
+		}
+	],
+	// Non-secret settings. Secrets (TMDB_TOKEN, APP_PASSWORD, SESSION_SECRET, ANTHROPIC_API_KEY) are set with
+	// `npx wrangler secret put NAME`, and locally in .dev.vars.
+	"vars": {
+		"SUGGESTIONS": "tmdb"
+	},
+	"dev": {
+		"port": 3001
+	}, // same port as `npm run dev`, so the Vite proxy works with either
+	"observability": {
+		"enabled": true
+	}
+}

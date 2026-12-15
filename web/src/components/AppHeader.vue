@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { USE_MOCKS } from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
 import { useLibraryStore } from '@/stores/library'
 
+const auth = useAuthStore()
 const library = useLibraryStore()
 </script>
 
 <template>
   <header class="header">
     <RouterLink to="/search" class="brand">Movie Logs</RouterLink>
-    <nav aria-label="Main">
+    <nav v-if="auth.signedIn" aria-label="Main">
       <ul class="nav">
         <li><RouterLink to="/search">Search</RouterLink></li>
         <li>
@@ -16,6 +19,7 @@ const library = useLibraryStore()
           </RouterLink>
         </li>
         <li><RouterLink to="/discover">Discover</RouterLink></li>
+        <li v-if="!USE_MOCKS"><button type="button" class="signout" @click="auth.logout()">Sign out</button></li>
       </ul>
     </nav>
   </header>
@@ -31,6 +35,11 @@ const library = useLibraryStore()
 .nav a { text-decoration: none; font-weight: 500; padding-bottom: 0.25rem; border-bottom: 3px solid transparent; }
 .nav a:hover { border-bottom-color: var(--line); }
 .nav a.router-link-active { border-bottom-color: var(--marquee); }
+.signout {
+  font: inherit; font-weight: 500; color: var(--muted); background: none; border: 0; padding: 0 0 0.25rem; cursor: pointer;
+  border-bottom: 3px solid transparent;
+}
+.signout:hover { color: inherit; border-bottom-color: var(--line); }
 .count {
   display: inline-block; margin-left: 0.375rem; min-width: 1.375rem; padding: 0 0.375rem;
   font-size: 0.75rem; font-weight: 600; text-align: center; line-height: 1.375rem;

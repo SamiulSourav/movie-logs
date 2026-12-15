@@ -26,13 +26,13 @@ function parseId(raw: string): number {
 
 export const libraryRoutes = new Hono()
   // GET /api/library?status=watched -> LibraryEntry[]
-  .get('/', validate('query', ListQuery), (c) => c.json(library.list(c.req.valid('query').status)))
+  .get('/', validate('query', ListQuery), async (c) => c.json(await library.list(c.req.valid('query').status)))
 
   // PUT /api/library/:id -> LibraryEntry (adds, changes status, rates and edits notes)
   .put('/:id{[0-9]+}', validate('json', EntryInput), async (c) => {
     const tmdbId = parseId(c.req.param('id'))
     const input = c.req.valid('json')
-    const prev = library.get(tmdbId)
+    const prev = await library.get(tmdbId)
     // The first save fetches and caches the movie; later saves reuse the cached copy.
     const movie = prev?.movie ?? summaryOf(await getMovie(tmdbId))
 
@@ -45,11 +45,11 @@ export const libraryRoutes = new Hono()
       updatedAt: new Date().toISOString(),
       movie,
     }
-    return c.json(library.save(entry))
+    return c.json(await library.save(entry))
   })
 
   // DELETE /api/library/:id -> 204 (also 204 when it wasn't there: the end state is the same)
-  .delete('/:id{[0-9]+}', (c) => {
-    library.remove(parseId(c.req.param('id')))
+  .delete('/:id{[0-9]+}', async (c) => {
+    await library.remove(parseId(c.req.param('id')))
     return c.body(null, 204)
   })

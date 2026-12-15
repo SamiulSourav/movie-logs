@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
+    "dev:cf": "wrangler d1 migrations apply movie-logs --local && wrangler dev",
+    "deploy": "npm --prefix ../web run build && wrangler d1 migrations apply movie-logs --remote && wrangler deploy",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -23,6 +25,7 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.20.8",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4.173.1"
   }
 }
