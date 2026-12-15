@@ -79,6 +79,15 @@ npx wrangler secret put SESSION_SECRET       # paste the output of: openssl rand
 
 Until the secrets are set, `/api` answers 500 "The server isn't configured yet". Later deploys are just `npm run deploy`.
 
+### Automatic deploys from GitHub
+
+[.github/workflows/deploy.yml](../.github/workflows/deploy.yml) runs on every push to `main` (and from the Actions tab → Deploy → Run workflow). It installs dependencies, typechecks, builds the frontend, applies new D1 migrations and deploys. If any step fails, nothing goes live. Secrets set with `wrangler secret put` and the D1 data are untouched by deploys.
+
+One-time setup, as GitHub repository secrets (Settings → Secrets and variables → Actions → New repository secret):
+
+- `CLOUDFLARE_ACCOUNT_ID`: from `npx wrangler whoami`, or the dashboard's Workers & Pages overview.
+- `CLOUDFLARE_API_TOKEN`: Cloudflare dashboard → My Profile → API Tokens → Create Token → template **Edit Cloudflare Workers**. Add a permission row **Account · D1 · Edit**, limit Account Resources to your account, then create it and copy the token (it's shown once).
+
 To try the Cloudflare runtime locally first: `cp .dev.vars.example .dev.vars`, fill it in, build the frontend once (`npm run build` in `web/`), then run `npm run dev:cf`. It uses a local D1 copy on port 3001, so the Vite proxy works with it too.
 
 The wrong-password throttle is kept in memory per Worker instance. If you add your own domain to Cloudflare, also add a rate limiting rule for `/api/auth/login` (Security → WAF).
