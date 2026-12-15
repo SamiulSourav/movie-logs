@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { logger } from 'hono/logger'
+import { auth, requireSession } from './auth'
 import { libraryRoutes } from './routes/library'
 import { movies } from './routes/movies'
 import { recommendations } from './routes/recommendations'
@@ -8,8 +9,10 @@ import { recommendations } from './routes/recommendations'
 export const app = new Hono().basePath('/api')
 
 app.use(logger())
+app.use(requireSession) // 401 unless signed in; /health and /auth/* stay public
 
 app.get('/health', (c) => c.json({ ok: true }))
+app.route('/auth', auth)
 app.route('/movies', movies)
 app.route('/library', libraryRoutes)
 app.route('/recommendations', recommendations)

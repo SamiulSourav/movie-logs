@@ -1,12 +1,17 @@
 # Movie Logs: server
 
-Hono + TypeScript on Node 22. Serves the API the frontend in [../web](../web) calls, on `http://127.0.0.1:3001/api`.
+Hono + TypeScript. Serves the API the frontend in [../web](../web) calls. It runs in two places from the same code:
+
+- **Locally on Node 22**: `npm run dev`, data in a SQLite file (`data/movie-logs.db`).
+- **On Cloudflare Workers**: data in D1 (also SQLite), with the built frontend served from the same domain. See [Deploy to Cloudflare](#deploy-to-cloudflare).
 
 ```bash
 npm install
-cp .env.example .env   # add TMDB_TOKEN
-npm run dev            # restarts on save
+cp .env.example .env   # add TMDB_TOKEN, APP_PASSWORD and SESSION_SECRET (openssl rand -base64 32)
+npm run dev            # http://127.0.0.1:3001/api, restarts on save
 ```
+
+The app asks for `APP_PASSWORD` before showing anything. Signing in sets a signed, HttpOnly cookie that lasts 30 days. Changing `APP_PASSWORD` or `SESSION_SECRET` signs everyone out.
 
 Suggestions are free by default (built from TMDB data). To have Claude write them instead, set `SUGGESTIONS=claude` in `.env` and either run `ant auth login` or set `ANTHROPIC_API_KEY`. Each Claude suggestion request is billed to your Anthropic account.
 
@@ -25,16 +30,55 @@ The response shapes are the DTOs in [web/src/types/index.ts](../web/src/types/in
 | `DELETE /api/library/:id` | 204 |
 | `POST /api/recommendations` `{ mood?, count? }` | `RecommendationBatch`; 400 under 3 ratings, 422 if nothing new is left to suggest, 429 while one is already generating |
 | `GET /api/recommendations/latest` | `RecommendationBatch`, 404 before the first one |
-| `GET /api/health` | `{ ok: true }` |
+| `GET /api/auth/session` | `AuthSession` (`{ authenticated }`), public |
+| `POST /api/auth/login` `{ password }` | 204 and sets the session cookie; 401 wrong password; 429 after 10 wrong tries in 15 minutes |
+| `POST /api/auth/logout` | 204, clears the cookie |
+| `GET /api/health` | `{ ok: true }`, public |
+
+Every other endpoint returns 401 `{ "message": "Please sign in." }` without a valid session.
 
 ## Layout
 
-- `src/config.ts`: reads `.env`; exits with a clear message if `TMDB_TOKEN` is missing.
+- `src/index.ts`: Node entry (`npm run dev`). Loads `.env`, opens the SQLite file, starts the server on 127.0.0.1.
+- `src/worker.ts`: Cloudflare entry. Reads vars and secrets, uses the D1 binding.
+- `src/config.ts`: validates settings; a missing or invalid one stops startup with a clear message.
+- `src/auth.ts`: password login, session cookie, and the middleware that protects every other route.
 - `src/tmdb.ts`: TMDB client; maps TMDB fields to `MovieSummary` / `MovieDetails`.
-- `src/db.ts`: SQLite (`data/movie-logs.db`, gitignored). Library entries cache the movie summary so the library needs no TMDB calls.
+- `src/db/`: the queries (`index.ts`) plus two drivers for the same SQL: `sqlite.ts` (local file, better-sqlite3) and `d1.ts` (Cloudflare D1). Library entries cache the movie summary so the library needs no TMDB calls.
+- `migrations/`: the schema. Applied by `wrangler d1 migrations apply` on D1, and automatically at startup for the local file.
 - `src/suggest/`: suggestions. `SUGGESTIONS` in `.env` picks the source:
   - `tmdb` (default, free): `tmdb.ts` collects TMDB's "people who liked this also liked" lists for your 4–5★ movies, ranks movies by how many of them point there, adjusts for the genres you rate high or low, and boosts genres named in the mood ("funny" → Comedy). Movies from your last batch go to the back so each click shows new ones.
   - `claude` (billed per request): `claude.ts` asks Claude (`claude-opus-5-5`, structured JSON output) for titles and reasons using your ratings, notes and mood, then matches each to a TMDB movie. Needs `ANTHROPIC_API_KEY` or `ant auth login`. Server-side refusal fallback is on (`fallbacks: "default"`).
 - `src/routes/`: one file per resource; request validation with zod.
 
-Single user, no auth: the server listens on loopback only and is meant for local development.
+## Deploy to Cloudflare
+
+One Worker serves the frontend and `/api` on one domain, e.g. `https://movie-logs.<your-subdomain>.workers.dev`.
+
+One-time setup, in `server/`:
+
+```bash
+npx wrangler login                  # opens the browser; click Allow
+npx wrangler d1 create movie-logs   # copy the printed database_id into wrangler.jsonc
+```
+
+Deploy (builds `web/`, applies migrations to D1, uploads the Worker):
+
+```bash
+npm run deploy
+```
+
+Then add the secrets. Each command asks for the value, so it never lands in your shell history:
+
+```bash
+npx wrangler secret put TMDB_TOKEN
+npx wrangler secret put APP_PASSWORD
+npx wrangler secret put SESSION_SECRET       # paste the output of: openssl rand -base64 32
+# npx wrangler secret put ANTHROPIC_API_KEY  # only with SUGGESTIONS=claude (change it in wrangler.jsonc "vars")
+```
+
+Until the secrets are set, `/api` answers 500 "The server isn't configured yet". Later deploys are just `npm run deploy`.
+
+To try the Cloudflare runtime locally first: `cp .dev.vars.example .dev.vars`, fill it in, build the frontend once (`npm run build` in `web/`), then run `npm run dev:cf`. It uses a local D1 copy on port 3001, so the Vite proxy works with it too.
+
+The wrong-password throttle is kept in memory per Worker instance. If you add your own domain to Cloudflare, also add a rate limiting rule for `/api/auth/login` (Security → WAF).

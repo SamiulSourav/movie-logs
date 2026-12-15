@@ -3,6 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
+import { config } from '../config'
 import { fail } from '../errors'
 import { searchMovies } from '../tmdb'
 import type { LibraryEntry, Recommendation } from '../types'
@@ -41,7 +42,8 @@ function describeLibrary(entries: LibraryEntry[]): string {
 }
 
 async function askClaude(entries: LibraryEntry[], count: number, mood: string | undefined) {
-  client ??= new Anthropic()
+  // An explicit key wins; otherwise (Node only) the SDK finds ANTHROPIC_API_KEY or an `ant auth login` profile.
+  client ??= new Anthropic(config.ANTHROPIC_API_KEY ? { apiKey: config.ANTHROPIC_API_KEY } : {})
   const ask = [
     describeLibrary(entries),
     '',
@@ -83,7 +85,7 @@ async function askClaude(entries: LibraryEntry[], count: number, mood: string | 
     if (err instanceof Anthropic.AnthropicError) {
       // Raised before any request is sent, e.g. no credentials configured at all.
       console.error('Claude client error (run `ant auth login` or set ANTHROPIC_API_KEY in server/.env):', err.message)
-      fail(500, 'The server isn’t set up for suggestions. Add ANTHROPIC_API_KEY to server/.env, or set SUGGESTIONS=tmdb.')
+      fail(500, 'The server isn’t set up for suggestions. Set ANTHROPIC_API_KEY, or set SUGGESTIONS=tmdb.')
     }
     throw err
   }

@@ -52,6 +52,14 @@ export interface RecommendationRequest {
   count?: number
 }
 
+export interface AuthSession {
+  authenticated: boolean
+}
+
+export interface LoginInput {
+  password: string
+}
+
 export interface Paginated<T> {
   results: T[]
   page: number

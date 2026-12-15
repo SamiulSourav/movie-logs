@@ -19,6 +19,12 @@ export function setAuthToken(token: string | null) {
   authToken = token
 }
 
+// Called when the server says the session is missing or expired (set up in main.ts).
+let unauthorizedHandler: (() => void) | null = null
+export function onUnauthorized(handler: () => void) {
+  unauthorizedHandler = handler
+}
+
 type Query = Record<string, string | number | undefined | null>
 
 export interface RequestOptions extends Omit<RequestInit, 'body' | 'headers'> {
@@ -56,6 +62,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   const data: unknown = await res.json().catch(() => null)
   if (!res.ok) {
+    // /auth/* answers 401 for a wrong password; that's shown on the form, not treated as a signed-out session.
+    if (res.status === 401 && !path.startsWith('/auth/')) unauthorizedHandler?.()
     const message =
       (data as { message?: string } | null)?.message ?? `Request failed with status ${res.status}`
     throw new ApiError(res.status, message, data)

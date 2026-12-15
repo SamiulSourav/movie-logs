@@ -1,0 +1,6 @@
+# Secrets for `npm run dev:cf` (wrangler's local Cloudflare runtime). Copy to .dev.vars.
+# On Cloudflare, set each with: npx wrangler secret put NAME
+TMDB_TOKEN=
+APP_PASSWORD=
+SESSION_SECRET=
+# ANTHROPIC_API_KEY=   # only with SUGGESTIONS=claude
