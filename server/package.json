@@ -11,7 +11,9 @@
     "start": "tsx src/index.ts",
     "dev:cf": "wrangler d1 migrations apply movie-logs --local && wrangler dev",
     "deploy": "npm --prefix ../web run build && wrangler d1 migrations apply movie-logs --remote && wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -26,6 +28,7 @@
     "@types/node": "^22.20.8",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
   }
 }
