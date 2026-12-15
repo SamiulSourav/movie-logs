@@ -1,5 +1,5 @@
 # Deploys the app to Cloudflare on every push to main (and on demand from the Actions tab).
-# Typecheck and the frontend build must pass first, so a broken commit never goes live.
+# Typecheck, tests and the frontend build must pass first, so a broken commit never goes live.
 # Needs two repository secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (see server/README.md).
 name: Deploy
 
@@ -38,6 +38,9 @@ jobs:
 
       - name: Typecheck server
         run: npm run typecheck --prefix server
+
+      - name: Test server
+        run: npm test --prefix server
 
       # Builds web/ (typecheck + vite build), applies new D1 migrations, uploads the Worker.
       - name: Deploy to Cloudflare

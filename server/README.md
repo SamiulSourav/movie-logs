@@ -17,6 +17,19 @@ Suggestions are free by default (built from TMDB data). To have Claude write the
 
 Then in `web/.env` set `VITE_USE_MOCKS=false` and restart `npm run dev` there. Vite forwards `/api` to this server.
 
+## Tests
+
+```bash
+npm test          # once (also runs in GitHub Actions before every deploy)
+npm run test:watch
+```
+
+Vitest runs the app in-process against an in-memory SQLite database and a fake TMDB (`test/helpers.ts`), so tests need no network, keys or running server.
+
+- `test/api.test.ts`: every endpoint, including sign-in, sessions and the wrong-password throttle, validation, and TMDB failures.
+- `test/suggest.test.ts`: the free suggestion ranking.
+- `test/config.test.ts`: settings validation.
+
 ## Endpoints
 
 The response shapes are the DTOs in [web/src/types/index.ts](../web/src/types/index.ts), which [src/types.ts](src/types.ts) imports, so `npm run typecheck` catches any drift. Every error is JSON: `{ "message": "..." }`.
@@ -81,7 +94,7 @@ Until the secrets are set, `/api` answers 500 "The server isn't configured yet".
 
 ### Automatic deploys from GitHub
 
-[.github/workflows/deploy.yml](../.github/workflows/deploy.yml) runs on every push to `main` (and from the Actions tab → Deploy → Run workflow). It installs dependencies, typechecks, builds the frontend, applies new D1 migrations and deploys. If any step fails, nothing goes live. Secrets set with `wrangler secret put` and the D1 data are untouched by deploys.
+[.github/workflows/deploy.yml](../.github/workflows/deploy.yml) runs on every push to `main` (and from the Actions tab → Deploy → Run workflow). It installs dependencies, typechecks, runs the tests, builds the frontend, applies new D1 migrations and deploys. If any step fails, nothing goes live. Secrets set with `wrangler secret put` and the D1 data are untouched by deploys.
 
 One-time setup, as GitHub repository secrets (Settings → Secrets and variables → Actions → New repository secret):
 
