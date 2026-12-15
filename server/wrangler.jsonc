@@ -17,17 +17,11 @@
 	},
 	"d1_databases": [
 		{
+			// The code reads env.DB (src/worker.ts). `npm run dev:cf` uses a local copy, never this live database.
 			"binding": "DB",
 			"database_name": "movie-logs",
-			// Replace with the id printed by `npx wrangler d1 create movie-logs` before the first deploy.
-			"database_id": "00000000-0000-0000-0000-000000000000",
-			"migrations_dir": "migrations"
-		},
-		{
-			"binding": "movie_logs",
-			"database_name": "movie-logs",
 			"database_id": "98a94296-ce75-43cd-b969-a0e031d9335d",
-			"remote": true
+			"migrations_dir": "migrations"
 		}
 	],
 	// Non-secret settings. Secrets (TMDB_TOKEN, APP_PASSWORD, SESSION_SECRET, ANTHROPIC_API_KEY) are set with
