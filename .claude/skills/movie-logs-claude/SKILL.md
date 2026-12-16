@@ -7,9 +7,19 @@ description: Compact Claude API reference for this repo (server/src/suggest/clau
 
 Claude is optional here. `SUGGESTIONS=tmdb` (the default) makes suggestions free from TMDB data. `SUGGESTIONS=claude` sends each request to Claude and bills it. Server code: `server/src/suggest/claude.ts`, chosen in `server/src/suggest/index.ts`.
 
+## Where it's wired
+
+- `server/src/config.ts`: `SUGGESTIONS` (`tmdb` | `claude`, default `tmdb`) and optional `ANTHROPIC_API_KEY` (blank = unset). Tested in `server/test/config.test.ts`.
+- `server/src/routes/recommendations.ts`: `POST /api/recommendations` with `{ mood?: ≤120 chars, count: 1–10, default 5 }`. It needs ≥3 rated movies (400), and allows one request at a time per instance (429 "already on their way"). Each batch is saved via `recommendationBatches`. `GET /latest` returns the last one.
+- `server/src/index.ts` (Node) logs the active source and `MODEL` at startup. `server/src/worker.ts` (Cloudflare) loads the same config from vars/secrets.
+- Frontend: only `web/src/stores/recommendations.ts` + `DiscoverView.vue` call the endpoint. They don't know which source is used.
+- Tests: `server/test/suggest.test.ts` covers only the TMDB source. `claude.ts` has **no tests**. If you add some, mock `@anthropic-ai/sdk` and `searchMovies`, and never hit the real API (CI runs `npm test` before every deploy).
+
 ## The current call (keep this shape)
 
-- SDK: `@anthropic-ai/sdk` (TypeScript), with a lazy `new Anthropic()`. It reads `ANTHROPIC_API_KEY` or an `ant auth login` profile itself.
+- SDK: `@anthropic-ai/sdk` `^1.20.0` (TypeScript), with a lazy module-level client. If `config.ANTHROPIC_API_KEY` is set, it's passed as `apiKey`. Otherwise `new Anthropic({})` finds the env var or an `ant auth login` profile (Node only).
+- Prompt: a fixed `SYSTEM` string (weigh low ratings, real released films only, never library titles, reasons name the linked rated movies, no spoilers). The user message lists rated movies sorted high to low with notes cut to 300 chars, then unrated/watchlist titles, then the mood, then "Suggest N movies".
+- Output schema (zod `Suggestions`): `{ suggestions: [{ title, year: int | null, reason }] }`.
 - `client.beta.messages.parse({...})` with:
   - `model: 'claude-opus-5-5'` (exported as `MODEL`). Don't change the model unless the user asks.
   - `max_tokens: 16000`, non-streaming. Above that, switch to `.stream()` + `.finalMessage()`.
@@ -18,7 +28,7 @@ Claude is optional here. `SUGGESTIONS=tmdb` (the default) makes suggestions free
   - No `thinking` param (Opus 5.5 always thinks), no `temperature`, no assistant prefill.
 - Check `stop_reason === 'refusal'` or a missing `parsed_output` and treat either as 502.
 - Errors map most specific first: Authentication/PermissionDenied → 500, RateLimit → 429, APIConnectionError → 502, APIError → 502, AnthropicError (no credentials) → 500. Every error is JSON `{ message }`.
-- Each title Claude returns is matched on TMDB, first with the year, then without. Library movies and duplicates are dropped. It asks for count + 4 titles.
+- Each title Claude returns is matched on TMDB, first with the year, then without. Library movies and duplicates are dropped. It asks for count + 4 titles (`EXTRA_PICKS`), matches them in parallel, and keeps the first `count`. Zero matches → 502.
 
 ## Pricing (Anthropic list, cached Nov 2026; per 1M tokens, input / output)
 
@@ -33,7 +43,8 @@ One suggestion request with a library of about 50 movies is roughly 2k input and
 ## Credentials (tell the user, in this order)
 
 1. `ant auth login`: browser sign-in to a Claude Console account, no key needed. Local machine only.
-2. Or `ANTHROPIC_API_KEY` in `server/.env`. A deployed server always needs a key, plus a monthly spend limit in the Console.
+2. Or `ANTHROPIC_API_KEY` in `server/.env` (Node) or `server/.dev.vars` (`npm run dev:cf`).
+3. Deployed (Cloudflare Worker, auto-deployed from `main` by `.github/workflows/deploy.yml`): `ant auth login` doesn't work there. Run `npx wrangler secret put ANTHROPIC_API_KEY` and set `"SUGGESTIONS": "claude"` in `server/wrangler.jsonc` `vars`. Also set a monthly spend limit in the Console. The GitHub workflow needs no Anthropic secret.
 
 Also say: if Claude Code warns that its own `/login` is expiring, run `/login` first. Otherwise Claude Code can switch to the new sign-in, which sends the conversation to that Console organization and bills it there.
 
