@@ -72,17 +72,25 @@ export const library = {
 
 export const recommendationBatches = {
   async save(batch: RecommendationBatch): Promise<RecommendationBatch> {
-    await sql().run('INSERT INTO recommendation_batches (id, created_at, items) VALUES (?, ?, ?)', [
+    await sql().run('INSERT INTO recommendation_batches (id, created_at, items, personalized) VALUES (?, ?, ?, ?)', [
       batch.id,
       batch.createdAt,
       JSON.stringify(batch.items),
+      batch.personalized ? 1 : 0,
     ])
     return batch
   },
   async latest(): Promise<RecommendationBatch | null> {
-    const row = await sql().first<{ id: string; created_at: string; items: string }>(
+    const row = await sql().first<{ id: string; created_at: string; items: string; personalized: number }>(
       'SELECT * FROM recommendation_batches ORDER BY created_at DESC, rowid DESC LIMIT 1',
     )
-    return row ? { id: row.id, createdAt: row.created_at, items: JSON.parse(row.items) as Recommendation[] } : null
+    return row
+      ? {
+          id: row.id,
+          createdAt: row.created_at,
+          items: JSON.parse(row.items) as Recommendation[],
+          personalized: row.personalized === 1,
+        }
+      : null
   },
 }

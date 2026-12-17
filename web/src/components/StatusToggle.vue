@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useSignInLink } from '@/composables/useSignInLink'
+import { useAuthStore } from '@/stores/auth'
 import { useLibraryStore } from '@/stores/library'
 import type { MovieSummary } from '@/types'
 
 const props = defineProps<{ movie: MovieSummary; compact?: boolean }>()
 
+const auth = useAuthStore()
 const library = useLibraryStore()
+const signInLink = useSignInLink()
 const entry = computed(() => library.entryFor(props.movie.tmdbId))
 </script>
 
 <template>
   <div class="status">
-    <template v-if="!entry">
+    <RouterLink v-if="!auth.signedIn" :to="signInLink" class="btn">
+      {{ compact ? 'Sign in to save' : 'Sign in to save and rate' }}
+    </RouterLink>
+
+    <template v-else-if="!entry">
       <button type="button" class="btn btn--primary" @click="library.addToWatchlist(movie)">Add to watchlist</button>
       <button v-if="!compact" type="button" class="btn" @click="library.markWatched(movie)">Mark as watched</button>
     </template>

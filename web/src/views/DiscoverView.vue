@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import RecCard from '@/components/RecCard.vue'
-import { useRecommendationsStore } from '@/stores/recommendations'
+import { useSignInLink } from '@/composables/useSignInLink'
+import { useAuthStore } from '@/stores/auth'
+import { MIN_RATINGS, useRecommendationsStore } from '@/stores/recommendations'
 
+const auth = useAuthStore()
 const recs = useRecommendationsStore()
+const signInLink = useSignInLink()
 const mood = ref('')
+
+const usesTaste = computed(() => auth.signedIn && recs.ratingsNeeded === 0)
 
 onMounted(() => recs.loadLatest())
 
@@ -20,12 +26,18 @@ function submit() {
 <template>
   <section>
     <h1 class="page-title">What to watch next</h1>
-    <p class="page-lede">
+    <p v-if="usesTaste" class="page-lede">
       Suggestions come from the movies you’ve rated, including the ones you didn’t like. Add a mood to steer them.
     </p>
+    <p v-else class="page-lede">Describe what you’re in the mood for and get well-reviewed movies to match.</p>
 
-    <p v-if="!recs.canGenerate" class="notice gate">
-      Rate {{ recs.ratingsNeeded }} more {{ recs.ratingsNeeded === 1 ? 'movie' : 'movies' }} to get suggestions.
+    <p v-if="!auth.signedIn" class="notice gate">
+      These suggestions only use what you type. <RouterLink :to="signInLink">Sign in</RouterLink> and rate
+      {{ MIN_RATINGS }} movies to get picks based on your taste.
+    </p>
+    <p v-else-if="recs.ratingsNeeded" class="notice gate">
+      Rate {{ recs.ratingsNeeded }} more {{ recs.ratingsNeeded === 1 ? 'movie' : 'movies' }} to get picks based on your
+      taste. Until then, suggestions only use what you type.
       <RouterLink :to="{ name: 'library', query: { tab: 'watched' } }">Go to your watched list</RouterLink>
     </p>
 
@@ -37,10 +49,9 @@ function submit() {
         class="field"
         type="text"
         maxlength="120"
-        placeholder="Optional: something light, under two hours"
-        :disabled="!recs.canGenerate"
+        placeholder="Optional: time travel, a funny heist, something scary…"
       />
-      <button type="submit" class="btn btn--primary ask__button" :disabled="!recs.canGenerate || recs.generating">
+      <button type="submit" class="btn btn--primary ask__button" :disabled="recs.generating">
         {{ recs.generating ? 'Finding movies…' : recs.batch ? 'Get new suggestions' : 'Get suggestions' }}
       </button>
     </form>
@@ -56,7 +67,9 @@ function submit() {
           <RecCard :item="item" />
         </li>
       </ol>
-      <p class="stamp">Suggested {{ generatedAt }}</p>
+      <p class="stamp">
+        Suggested {{ generatedAt }}, {{ recs.batch.personalized ? 'based on your ratings' : 'not based on your ratings' }}
+      </p>
     </template>
   </section>
 </template>

@@ -1,5 +1,6 @@
-// Single-password login. Signing in sets a signed, HttpOnly session cookie, and every /api route
-// except the ones in PUBLIC_PATHS requires it. Changing APP_PASSWORD or SESSION_SECRET signs everyone out.
+// Single-password login. Signing in sets a signed, HttpOnly session cookie. Browsing (search, movie pages,
+// text-based suggestions) is public; routes that read or change the library add `requireSession`.
+// Changing APP_PASSWORD or SESSION_SECRET signs everyone out.
 import type { Context, MiddlewareHandler } from 'hono'
 import { Hono } from 'hono'
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
@@ -9,9 +10,11 @@ import { fail } from './errors'
 import type { AuthSession } from './types'
 import { validate } from './validate'
 
+/** Per-request values set by `loadSession`, available to every route as c.get('signedIn'). */
+export type AppEnv = { Variables: { signedIn: boolean } }
+
 const COOKIE = 'movie_logs_session'
 const SESSION_DAYS = 30
-const PUBLIC_PATHS = new Set(['/api/health', '/api/auth/login', '/api/auth/logout', '/api/auth/session'])
 
 // Two limits on sign-in, per client IP:
 // 1. Wrong-password throttle (below), in memory: each Worker instance or the Node process keeps its own count.
@@ -40,7 +43,7 @@ async function withinSharedLimit(ip: string): Promise<boolean> {
 }
 
 const signingKey = () => `${config.SESSION_SECRET}\n${config.APP_PASSWORD}`
-const clientIp = (c: Context) => c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local'
+export const clientIp = (c: Context) => c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local'
 
 async function isSignedIn(c: Context): Promise<boolean> {
   const value = await getSignedCookie(c, signingKey(), COOKIE)
@@ -56,16 +59,23 @@ async function passwordMatches(guess: string): Promise<boolean> {
   return diff === 0
 }
 
-export const requireSession: MiddlewareHandler = async (c, next) => {
-  if (PUBLIC_PATHS.has(c.req.path) || (await isSignedIn(c))) return next()
-  fail(401, 'Please sign in.')
+/** Runs on every request: checks the session cookie once and records the result. */
+export const loadSession: MiddlewareHandler<AppEnv> = async (c, next) => {
+  c.set('signedIn', await isSignedIn(c))
+  return next()
+}
+
+/** Add to routes that read or change the library: 401 unless signed in. */
+export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!c.get('signedIn')) fail(401, 'Please sign in.')
+  return next()
 }
 
 const LoginInput = z.object({ password: z.string().min(1, 'Enter the password.').max(200) })
 
-export const auth = new Hono()
+export const auth = new Hono<AppEnv>()
   // GET /api/auth/session -> AuthSession
-  .get('/session', async (c) => c.json<AuthSession>({ authenticated: await isSignedIn(c) }))
+  .get('/session', (c) => c.json<AuthSession>({ authenticated: c.get('signedIn') }))
 
   // POST /api/auth/login { password } -> 204 + session cookie; 401 wrong password; 429 too many tries
   .post('/login', validate('json', LoginInput), async (c) => {

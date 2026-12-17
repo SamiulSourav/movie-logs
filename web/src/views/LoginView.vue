@@ -32,7 +32,10 @@ async function submit() {
 <template>
   <section class="login">
     <h1 class="page-title">Sign in</h1>
-    <p class="page-lede">Enter the password to open your movie log.</p>
+    <p class="page-lede">
+      Enter the password to open your movie log. Only the site’s owner can sign in for now; anyone can search movies
+      and get suggestions without it.
+    </p>
     <form class="login__form" @submit.prevent="submit">
       <label for="password" class="login__label">Password</label>
       <input

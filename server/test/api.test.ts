@@ -2,6 +2,7 @@
 import { generateSignedCookie } from 'hono/cookie'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLoginLimiter } from '../src/auth'
+import { setPublicLimiter } from '../src/public-limit'
 import { call, fakeTmdb, PASSWORD, SESSION_SECRET, signIn, useFreshDatabase, useTestConfig, type FakeMovie } from './helpers'
 
 const MOVIES: FakeMovie[] = [
@@ -20,12 +21,22 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('sign-in', () => {
-  it('keeps health and session public, and everything else behind sign-in', async () => {
+  it('keeps browsing public and the library private', async () => {
     expect((await call('/api/health')).status).toBe(200)
     expect((await call('/api/auth/session')).body).toEqual({ authenticated: false })
-    for (const path of ['/api/library', '/api/movies/search?q=a', '/api/movies/1', '/api/recommendations/latest']) {
-      const { status, body } = await call(path)
-      expect(status, path).toBe(401)
+    expect((await call('/api/movies/search?q=a')).status).toBe(200)
+    expect((await call('/api/movies/1')).status).toBe(200)
+
+    const writes: [string, string, unknown?][] = [
+      ['GET', '/api/library'],
+      ['GET', '/api/library?status=watched'],
+      ['PUT', '/api/library/1', { status: 'watched', rating: 5 }],
+      ['DELETE', '/api/library/1'],
+      ['GET', '/api/recommendations/latest'],
+    ]
+    for (const [method, path, json] of writes) {
+      const { status, body } = await call(path, { method, json })
+      expect(status, `${method} ${path}`).toBe(401)
       expect(body).toEqual({ message: 'Please sign in.' })
     }
   })
@@ -109,6 +120,45 @@ describe('shared sign-in limiter (Cloudflare LOGIN_LIMITER)', () => {
     })
     expect((await login(PASSWORD)).status).toBe(204)
     expect(logged).toHaveBeenCalled()
+  })
+})
+
+describe('visitor rate limit (Cloudflare PUBLIC_LIMITER)', () => {
+  afterEach(() => setPublicLimiter(null))
+  const headers = { 'cf-connecting-ip': '198.51.100.20' }
+
+  it('charges visitors per IP: 1 for a search or movie page, 5 for suggestions', async () => {
+    fakeTmdb({ ...{ movies: MOVIES }, discover: () => [1] })
+    const limiter = vi.fn(async () => true)
+    setPublicLimiter(limiter)
+    await call('/api/movies/search?q=a', { headers })
+    await call('/api/movies/1', { headers })
+    await call('/api/recommendations', { method: 'POST', json: {}, headers })
+    expect(limiter.mock.calls).toEqual([
+      ['198.51.100.20', 1],
+      ['198.51.100.20', 1],
+      ['198.51.100.20', 5],
+    ])
+  })
+
+  it('answers 429 once the allowance is used up', async () => {
+    setPublicLimiter(async () => false)
+    const res = await call('/api/movies/search?q=a', { headers })
+    expect(res).toMatchObject({ status: 429, body: { message: 'Too many requests. Wait a minute and try again.' } })
+  })
+
+  it('never limits the signed-in owner, and lets visitors through if the limiter fails', async () => {
+    const limiter = vi.fn(async () => false)
+    setPublicLimiter(limiter)
+    const cookie = await signIn()
+    expect((await call('/api/movies/search?q=a', { cookie, headers })).status).toBe(200)
+    expect(limiter).not.toHaveBeenCalled()
+
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    setPublicLimiter(async () => {
+      throw new Error('limiter down')
+    })
+    expect((await call('/api/movies/search?q=a', { headers })).status).toBe(200)
   })
 })
 
@@ -201,18 +251,76 @@ describe('library', () => {
   })
 })
 
-describe('suggestions', () => {
+// Text-only suggestions (visitors, or fewer than 3 ratings): a TMDB keyword and well-reviewed movies overall.
+const TEXT_TMDB = {
+  movies: MOVIES,
+  related: { 1: [10, 11], 2: [10, 11], 3: [10] },
+  keywords: [{ id: 4379, name: 'time travel' }],
+  keywordMovies: { 4379: [11, 10] },
+  discover: () => [3, 2],
+}
+const titlesOf = (body: { items: { movie: { title: string } }[] }) => body.items.map((i) => i.movie.title)
+
+describe('suggestions for visitors', () => {
+  beforeEach(() => void fakeTmdb(TEXT_TMDB))
+  const suggest = (json: unknown) => call('/api/recommendations', { method: 'POST', json })
+
+  it('works without signing in, from the typed text only, and is not saved', async () => {
+    const { status, body } = await suggest({ mood: 'something about time travel', count: 2 })
+    expect(status).toBe(200)
+    expect(body.personalized).toBe(false)
+    expect(titlesOf(body)).toEqual(['Gravity', 'Contact'])
+    expect(body.items[0].reason).toBe('A well-reviewed “time travel” movie.')
+
+    const cookie = await signIn()
+    expect((await call('/api/recommendations/latest', { cookie })).status).toBe(404) // visitors' batches aren't stored
+  })
+
+  it('falls back to widely loved movies when the text matches nothing', async () => {
+    const { body } = await suggest({ count: 2 })
+    expect(titlesOf(body)).toEqual(['Her', 'Interstellar'])
+    expect(body.items[0].reason).toMatch(/^Widely loved/)
+  })
+
+  it('puts the movies the page showed last time at the back', async () => {
+    const { body } = await suggest({ mood: 'time travel', count: 2, previous: [11] })
+    expect(titlesOf(body)).toEqual(['Contact', 'Gravity'])
+  })
+
+  it('never calls Claude for visitors, even with SUGGESTIONS=claude', async () => {
+    useTestConfig({ SUGGESTIONS: 'claude' })
+    try {
+      const fetchMock = fakeTmdb(TEXT_TMDB)
+      expect((await suggest({ mood: 'time travel', count: 2 })).status).toBe(200)
+      expect(fetchMock.mock.calls.every(([u]) => String(u).startsWith('https://tmdb.test/'))).toBe(true)
+    } finally {
+      useTestConfig()
+    }
+  })
+
+  it('validates previous', async () => {
+    expect((await suggest({ previous: ['x'] })).status).toBe(400)
+    expect((await suggest({ previous: Array.from({ length: 51 }, (_, i) => i + 1) })).status).toBe(400)
+  })
+})
+
+describe('suggestions when signed in', () => {
   let cookie: string
-  beforeEach(async () => (cookie = await signIn()))
+  beforeEach(async () => {
+    fakeTmdb(TEXT_TMDB)
+    cookie = await signIn()
+  })
   const rate = (id: number, rating: number) =>
     call(`/api/library/${id}`, { method: 'PUT', json: { status: 'watched', rating }, cookie })
 
-  it('needs 3 rated movies', async () => {
+  it('uses the typed text until 3 movies are rated, never suggesting library movies', async () => {
     await rate(1, 5)
     await rate(2, 4)
-    const { status, body } = await call('/api/recommendations', { method: 'POST', json: {}, cookie })
-    expect(status).toBe(400)
-    expect(body).toEqual({ message: 'Rate at least 3 movies to get suggestions.' })
+    const { status, body } = await call('/api/recommendations', { method: 'POST', json: { count: 5 }, cookie })
+    expect(status).toBe(200)
+    expect(body.personalized).toBe(false)
+    expect(titlesOf(body)).toEqual(['Her']) // Interstellar is already in the library
+    expect((await call('/api/recommendations/latest', { cookie })).body).toEqual(body) // owner's batches are saved
   })
 
   it('returns a saved batch that /latest gives back', async () => {
@@ -222,6 +330,7 @@ describe('suggestions', () => {
     await rate(3, 3)
     const { status, body } = await call('/api/recommendations', { method: 'POST', json: { count: 2 }, cookie })
     expect(status).toBe(200)
+    expect(body.personalized).toBe(true)
     // Exact ranking is covered in suggest.test.ts; here: the right movies, saved and returned by /latest.
     expect(body.items.map((i: { movie: { title: string } }) => i.movie.title).sort()).toEqual(['Contact', 'Gravity'])
     expect(body).toMatchObject({ id: expect.any(String), createdAt: expect.any(String) })

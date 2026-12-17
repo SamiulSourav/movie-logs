@@ -103,7 +103,8 @@ export const mockApi = {
         return { movie: toSummary(movie), reason: input.mood ? `${reason} Fits “${input.mood}”.` : reason }
       })
 
-    latest = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), items }
+    const personalized = [...library.values()].filter((e) => e.rating !== null).length >= 3
+    latest = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), items, personalized }
     return latest
   },
 

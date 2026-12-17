@@ -45,11 +45,14 @@ export interface RecommendationBatch {
   id: string
   createdAt: string
   items: Recommendation[]
+  // true: built from the signed-in owner's ratings; false: only from the typed text (visitors, or < 3 ratings)
+  personalized: boolean
 }
 
 export interface RecommendationRequest {
   mood?: string
   count?: number
+  previous?: number[] // tmdbIds shown last time; they go to the back (visitors have no saved batches)
 }
 
 export interface AuthSession {

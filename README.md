@@ -4,12 +4,13 @@ Track the movies you want to see and the ones you've watched, rate and take note
 
 ## Features
 
+- **Public browsing**: anyone can search movies, open their pages and get suggestions without signing in. Saving, rating and notes need sign-in.
 - **Search** any movie from TMDB and open its details.
 - **Library**: a watchlist and a watched list. Add a 1–5 star rating and notes to each movie.
-- **Suggestions** on the Discover page, once you've rated 3 movies. They use your ratings (low ones too), your notes and an optional mood, like "something funny". Each suggestion comes with a reason.
+- **Suggestions** on the Discover page. Once you've rated 3 movies, they use your ratings (low ones too), your notes and an optional mood, like "something funny". Before that, or signed out, they use only what you type ("time travel", "a funny heist"), and the page says so. Each suggestion comes with a reason.
   - Free by default, built from TMDB data.
   - Or written by Claude (`SUGGESTIONS=claude`). This is optional and each request is billed to your Anthropic account.
-- **Password login**: one password protects the whole app. The session cookie is signed, HttpOnly and lasts 30 days. Wrong-password attempts are throttled, and on Cloudflare there's also a sign-in limit shared by every instance.
+- **Password login**: one password protects your library, so only the owner can save. The session cookie is signed, HttpOnly and lasts 30 days. Wrong-password attempts are throttled, and on Cloudflare there's also a sign-in limit shared by every instance, plus a per-IP limit for visitors.
 - **Runs locally or on Cloudflare** from the same code. Pushing to `main` tests the code and then deploys it.
 
 ## Tools used
@@ -33,7 +34,52 @@ Track the movies you want to see and the ones you've watched, rate and take note
 
 ## Run locally
 
-Run `npm run dev` in both `server/` and `web/`, with `VITE_USE_MOCKS=false` in `web/.env`. Server setup (`.env`, TMDB token, password) is in [server/README.md](server/README.md).
+You need Node 22 and a TMDB read access token ([themoviedb.org](https://www.themoviedb.org/settings/api) → API → "API Read Access Token").
+
+**1. First time only: install and configure**
+
+```bash
+cd server
+npm install
+cp .env.example .env    # then edit .env: TMDB_TOKEN, APP_PASSWORD, SESSION_SECRET (openssl rand -base64 32)
+
+cd ../web
+npm install
+cp .env.example .env    # then edit .env: VITE_USE_MOCKS=false (true shows sample data, no server needed)
+```
+
+**2. Start both, in two terminals**
+
+```bash
+cd server && npm run dev    # API on http://127.0.0.1:3001, restarts on save
+cd web && npm run dev       # app on http://localhost:5173, forwards /api to the server
+```
+
+Open http://localhost:5173. Your data is in `server/data/movie-logs.db`. New database migrations are applied to it automatically when the server starts.
+
+**3. Check it**
+
+```bash
+cd server && npm test && npm run typecheck   # what GitHub runs before every deploy
+cd web && npm run build                      # typechecks and builds the frontend
+```
+
+### Try a branch before merging it
+
+```bash
+git fetch
+git checkout <branch>               # e.g. public-browsing
+cd server && npm install            # only needed if package.json changed
+cd ../web && npm install
+```
+
+Then start both as in step 2 and click through the change. If it's good, merge the pull request on GitHub; the push to `main` deploys it. Afterwards, come back to `main`:
+
+```bash
+git checkout main && git pull
+```
+
+Note: the visitor rate limit and the shared sign-in limit only exist on Cloudflare, so they don't apply in `npm run dev`. To run the Cloudflare version locally, see `npm run dev:cf` in [server/README.md](server/README.md#deploy-to-cloudflare).
 
 ## Deploy
 

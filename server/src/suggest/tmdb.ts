@@ -6,7 +6,7 @@
 // 4. A mood like "something funny" maps to genres (Comedy), which are boosted, with extra well-reviewed movies from those genres added.
 // 5. Movies in your library are dropped. Movies from your last batch go to the back, so "Get new suggestions" shows new ones.
 import { fail } from '../errors'
-import { relatedMovies, topRatedMovies, type RankedMovie } from '../tmdb'
+import { findKeywords, moviesWithKeyword, relatedMovies, topRatedMovies, type Keyword, type RankedMovie } from '../tmdb'
 import type { LibraryEntry, MovieSummary, Recommendation } from '../types'
 
 const MAX_SEEDS = 10 // one TMDB call per seed
@@ -129,4 +129,118 @@ export async function suggestFromTmdb(
 
   if (!ranked.length) fail(422, 'Couldn’t find anything new to suggest. Rate a few more movies and try again.')
   return ranked.map(({ c }) => ({ movie: c.movie, reason: reasonFor(c, mood, fitsMood(c.movie)) }))
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Text-only suggestions: for visitors who aren't signed in, and for anyone with fewer than 3 ratings.
+// Uses only what they typed: TMDB keywords ("time travel", "heist") and mood genres ("funny" -> Comedy).
+// With nothing recognisable, it suggests widely loved movies.
+
+const MAX_PHRASES = 2
+
+// Words that say nothing about the movie itself, plus genre words that moodGenres() already handles.
+const NOT_KEYWORDS = new Set(
+  (
+    'a an and any anything about are as at based be best but by can could do film films for from get give good great i ' +
+    'im in is it its just kind like me movie movies my need not of on one or please really recommend set show ' +
+    'similar so some something sort that the this to tonight type very want watch watching we what with would you ' +
+    'mood feel feeling vibe vibes under over hour hours minutes short long two three new old ' +
+    'funny comedy comedies laugh laughs hilarious silly light lighthearted feel-good cheerful fun scary horror ' +
+    'creepy spooky romantic romance action thriller thrillers thrilling tense suspense suspenseful mystery ' +
+    'mysteries sci-fi scifi animated animation family kids documentary documentaries western westerns fantasy ' +
+    'crime musical musicals music history historical adventure adventures epic drama dramas emotional sad ' +
+    'moving cry war'
+  ).split(' '),
+)
+
+/** Phrases worth looking up as TMDB keywords: runs of meaningful words, e.g. "something about time travel" -> ["time travel"]. */
+export function keywordPhrases(text: string | undefined): string[] {
+  if (!text) return []
+  const phrases: string[] = []
+  let run: string[] = []
+  const flush = () => {
+    if (run.length) phrases.push(run.join(' '))
+    run = []
+  }
+  for (const word of text.toLowerCase().split(/[^a-z0-9'-]+/)) {
+    const w = word.replace(/^'+|'+$/g, '')
+    if (!w || NOT_KEYWORDS.has(w) || /^\d+$/.test(w)) flush()
+    else run.push(w)
+  }
+  flush()
+  return [...new Set(phrases)].slice(0, MAX_PHRASES)
+}
+
+// How many matching tags to try per search. TMDB has near-empty tags that shadow the useful one:
+// "true story" has no well-reviewed movies, "based on true story" has hundreds.
+const TAGS_PER_SEARCH = 2
+
+/**
+ * The first TMDB keyword for the phrase that has well-reviewed movies, with those movies.
+ * Tries the whole phrase, then (for several words) its last two words, last first: "slow burn revenge" → "revenge".
+ */
+async function keywordMatch(phrase: string): Promise<{ keyword: Keyword; movies: RankedMovie[] } | null> {
+  const searches = phrase.includes(' ') ? [phrase, ...phrase.split(' ').reverse().slice(0, 2)] : [phrase]
+  for (const search of searches) {
+    for (const keyword of (await findKeywords(search)).slice(0, TAGS_PER_SEARCH)) {
+      const movies = await moviesWithKeyword(keyword.id)
+      if (movies.length) return { keyword, movies }
+    }
+  }
+  return null
+}
+
+interface TextCandidate extends RankedMovie {
+  score: number
+  keyword: string | null // the TMDB tag it was found by
+}
+
+export async function suggestFromText(
+  text: string | undefined,
+  count: number,
+  exclude: Set<number>,
+  previous: Set<number>,
+): Promise<Recommendation[]> {
+  const wanted = moodGenres(text)
+  // Counted per genre: in "a funny heist", "heist" also means Crime, which every heist movie has;
+  // only Comedy + Crime puts the funny ones first.
+  const moodFit = (m: MovieSummary) => m.genres.filter((g) => wanted.includes(g)).length
+
+  const [matches, genreList] = await Promise.all([
+    Promise.all(keywordPhrases(text).map(keywordMatch)),
+    wanted.length ? topRatedMovies(wanted) : Promise.resolve(null),
+  ])
+  // Two phrases can land on the same tag; count it once.
+  const byKeyword = [...new Map(matches.filter((m) => m !== null).map((m) => [m.keyword.id, m])).values()]
+  // Nothing to go on (no tag with movies, no mood genre): fall back to widely loved movies.
+  const byGenre = genreList ?? (byKeyword.length ? [] : await topRatedMovies())
+
+  const candidates = new Map<number, TextCandidate>()
+  const add = (m: RankedMovie, score: number, keyword: string | null) => {
+    if (exclude.has(m.movie.tmdbId)) return
+    const c = candidates.get(m.movie.tmdbId) ?? { ...m, score: 0, keyword: null }
+    c.score += score
+    c.keyword ??= keyword
+    candidates.set(m.movie.tmdbId, c)
+  }
+  byKeyword.forEach(({ keyword, movies }) => movies.forEach((m, rank) => add(m, 3 * (1 - rank / 40), keyword.name)))
+  byGenre.forEach((m, rank) => add(m, 1 - rank / 40, null))
+
+  const finalScore = (c: TextCandidate) =>
+    c.score + 2 * moodFit(c.movie) + (c.voteCount < 50 ? -1 : (c.voteAverage - 6.5) * 0.3)
+
+  const ranked = [...candidates.values()]
+    .map((c) => ({ c, score: finalScore(c), repeat: previous.has(c.movie.tmdbId) }))
+    .sort((x, y) => Number(x.repeat) - Number(y.repeat) || y.score - x.score)
+    .slice(0, count)
+
+  if (!ranked.length) fail(422, 'Couldn’t find anything for that. Try different words.')
+  return ranked.map(({ c }) => ({
+    movie: c.movie,
+    reason: c.keyword
+      ? `A well-reviewed “${c.keyword}” movie.`
+      : moodFit(c.movie) && text
+        ? `A well-reviewed pick for “${text}”.`
+        : `Widely loved, with a ${c.voteAverage.toFixed(1)}/10 audience score.`,
+  }))
 }
