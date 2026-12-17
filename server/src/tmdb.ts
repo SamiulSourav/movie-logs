@@ -165,6 +165,9 @@ export async function relatedMovies(tmdbId: number): Promise<RankedMovie[]> {
   }
 }
 
+// Feature films only: skips shorts and music videos (TMDB files Michael Jackson's "Thriller" under Horror).
+const MIN_RUNTIME = 60
+
 /** Well-reviewed movies, optionally in any of the given genres (TMDB genre names). */
 export async function topRatedMovies(genreNames: string[] = []): Promise<RankedMovie[]> {
   const names = await genres()
@@ -172,7 +175,40 @@ export async function topRatedMovies(genreNames: string[] = []): Promise<RankedM
   return rankedList('/discover/movie', {
     with_genres: ids.length ? ids.join('|') : undefined, // "|" = any of these genres
     sort_by: 'vote_average.desc',
-    'vote_count.gte': 500, // skip obscure titles with a handful of perfect scores
+    // New releases open with fan-inflated scores from a few hundred votes; 2000 keeps the list to settled favourites.
+    'vote_count.gte': 2000,
+    'with_runtime.gte': MIN_RUNTIME,
+    include_adult: 'false',
+  })
+}
+
+export interface Keyword {
+  id: number
+  name: string
+}
+
+/**
+ * TMDB keywords (tags such as "time travel" or "heist") matching the phrase, best first: the exact tag,
+ * then the shortest tags containing the phrase ("heist" before "heist gone wrong").
+ */
+export async function findKeywords(phrase: string): Promise<Keyword[]> {
+  const res = await tmdb<{ results?: Keyword[] }>('/search/keyword', { query: phrase, page: 1 })
+  const wanted = phrase.toLowerCase()
+  const results = res.results ?? []
+  const exact = results.filter((k) => k.name.toLowerCase() === wanted)
+  const containing = results
+    .filter((k) => k.name.toLowerCase() !== wanted && k.name.toLowerCase().includes(wanted))
+    .sort((a, b) => a.name.length - b.name.length)
+  return [...exact, ...containing]
+}
+
+/** Well-reviewed movies tagged with a TMDB keyword. */
+export function moviesWithKeyword(keywordId: number): Promise<RankedMovie[]> {
+  return rankedList('/discover/movie', {
+    with_keywords: keywordId,
+    sort_by: 'vote_average.desc',
+    'vote_count.gte': 200, // a keyword already narrows the list, so allow less famous titles than topRatedMovies
+    'with_runtime.gte': MIN_RUNTIME,
     include_adult: 'false',
   })
 }

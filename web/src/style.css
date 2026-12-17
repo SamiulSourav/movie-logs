@@ -82,6 +82,7 @@ img { max-width: 100%; display: block; }
 .btn--quiet { border-color: transparent; padding-inline: 0.25rem; text-decoration: underline; text-underline-offset: 3px; }
 .btn--quiet:hover { background: transparent; color: var(--muted); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+a.btn { display: inline-block; text-decoration: none; }
 
 .field {
   font: inherit; width: 100%; padding: 0.75rem 1rem;

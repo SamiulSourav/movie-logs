@@ -5,12 +5,14 @@ import PosterImage from '@/components/PosterImage.vue'
 import RatingStars from '@/components/RatingStars.vue'
 import StatusToggle from '@/components/StatusToggle.vue'
 import { getMovie } from '@/api/movies'
+import { useAuthStore } from '@/stores/auth'
 import { useLibraryStore } from '@/stores/library'
 import type { MovieDetails } from '@/types'
 import { isAbort, messageOf } from '@/utils/errors'
 import { formatRuntime, toSummary } from '@/utils/tmdb'
 
 const props = defineProps<{ id: string }>()
+const auth = useAuthStore()
 const library = useLibraryStore()
 
 const movie = ref<MovieDetails | null>(null)
@@ -134,7 +136,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnOnUnload))
 
         <StatusToggle :movie="summary" />
 
-        <div class="movie__rating">
+        <div v-if="auth.signedIn" class="movie__rating">
           <span id="rating-label">{{ entry?.status === 'watched' ? 'Your rating' : 'Rate it to mark as watched' }}</span>
           <RatingStars
             label="Your rating"
@@ -143,7 +145,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnOnUnload))
           />
         </div>
 
-        <div v-if="entry" class="movie__notes">
+        <div v-if="auth.signedIn && entry" class="movie__notes">
           <label for="notes">Notes</label>
           <textarea
             id="notes"

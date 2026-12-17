@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { requireSession, type AppEnv } from '../auth'
 import { library } from '../db'
 import { fail } from '../errors'
 import { getMovie, summaryOf } from '../tmdb'
@@ -24,7 +25,8 @@ function parseId(raw: string): number {
   return id
 }
 
-export const libraryRoutes = new Hono()
+export const libraryRoutes = new Hono<AppEnv>()
+  .use(requireSession) // the whole library is private
   // GET /api/library?status=watched -> LibraryEntry[]
   .get('/', validate('query', ListQuery), async (c) => c.json(await library.list(c.req.valid('query').status)))
 

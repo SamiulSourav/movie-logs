@@ -26,7 +26,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout() {
     await authApi.logout()
     // A full reload clears every store, so nothing from the library stays in memory.
-    window.location.assign('/login')
+    window.location.assign('/search')
   }
 
   function markSignedOut() {

@@ -10,7 +10,7 @@ Claude is optional here. `SUGGESTIONS=tmdb` (the default) makes suggestions free
 ## Where it's wired
 
 - `server/src/config.ts`: `SUGGESTIONS` (`tmdb` | `claude`, default `tmdb`) and optional `ANTHROPIC_API_KEY` (blank = unset). Tested in `server/test/config.test.ts`.
-- `server/src/routes/recommendations.ts`: `POST /api/recommendations` with `{ mood?: ≤120 chars, count: 1–10, default 5 }`. It needs ≥3 rated movies (400), and allows one request at a time per instance (429 "already on their way"). Each batch is saved via `recommendationBatches`. `GET /latest` returns the last one.
+- `server/src/routes/recommendations.ts`: `POST /api/recommendations` with `{ mood?: ≤120 chars, count: 1–10, default 5, previous?: ids }`. Public. Claude runs only when signed in with ≥3 rated movies (`suggest/index.ts`); visitors and owners with fewer ratings always get free text-only picks (`suggestFromText`), so visitors can never spend Claude credits. One Claude request at a time per instance (429 "already on their way"). Signed-in batches are saved via `recommendationBatches`; `GET /latest` (sign-in only) returns the last one.
 - `server/src/index.ts` (Node) logs the active source and `MODEL` at startup. `server/src/worker.ts` (Cloudflare) loads the same config from vars/secrets.
 - Frontend: only `web/src/stores/recommendations.ts` + `DiscoverView.vue` call the endpoint. They don't know which source is used.
 - Tests: `server/test/suggest.test.ts` covers only the TMDB source. `claude.ts` has **no tests**. If you add some, mock `@anthropic-ai/sdk` and `searchMovies`, and never hit the real API (CI runs `npm test` before every deploy).

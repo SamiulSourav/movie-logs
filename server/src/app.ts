@@ -1,15 +1,15 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { logger } from 'hono/logger'
-import { auth, requireSession } from './auth'
+import { auth, loadSession, type AppEnv } from './auth'
 import { libraryRoutes } from './routes/library'
 import { movies } from './routes/movies'
 import { recommendations } from './routes/recommendations'
 
-export const app = new Hono().basePath('/api')
+export const app = new Hono<AppEnv>().basePath('/api')
 
 app.use(logger())
-app.use(requireSession) // 401 unless signed in; /health and /auth/* stay public
+app.use(loadSession) // sets c.get('signedIn'); private routes add requireSession
 
 app.get('/health', (c) => c.json({ ok: true }))
 app.route('/auth', auth)

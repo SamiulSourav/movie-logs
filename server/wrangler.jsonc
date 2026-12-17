@@ -34,6 +34,16 @@
 				"limit": 5,
 				"period": 60
 			}
+		},
+		{
+			// Signed-out visitors, per IP (src/public-limit.ts): 60 units a minute. A search or movie page
+			// costs 1, a suggestion request 5 (it makes about 10 TMDB calls). Signed-in use isn't limited.
+			"name": "PUBLIC_LIMITER",
+			"namespace_id": "1002",
+			"simple": {
+				"limit": 60,
+				"period": 60
+			}
 		}
 	],
 	// Non-secret settings. Secrets (TMDB_TOKEN, APP_PASSWORD, SESSION_SECRET, ANTHROPIC_API_KEY) are set with

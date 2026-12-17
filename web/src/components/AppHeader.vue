@@ -1,25 +1,32 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
 import { USE_MOCKS } from '@/api/client'
+import { useSignInLink } from '@/composables/useSignInLink'
 import { useAuthStore } from '@/stores/auth'
 import { useLibraryStore } from '@/stores/library'
 
 const auth = useAuthStore()
 const library = useLibraryStore()
+const route = useRoute()
+const signInLink = useSignInLink()
 </script>
 
 <template>
   <header class="header">
     <RouterLink to="/search" class="brand">Movie Logs</RouterLink>
-    <nav v-if="auth.signedIn" aria-label="Main">
+    <nav aria-label="Main">
       <ul class="nav">
         <li><RouterLink to="/search">Search</RouterLink></li>
-        <li>
+        <li v-if="auth.signedIn">
           <RouterLink to="/library">
             Library<span v-if="library.watchlist.length" class="count">{{ library.watchlist.length }}</span>
           </RouterLink>
         </li>
         <li><RouterLink to="/discover">Discover</RouterLink></li>
-        <li v-if="!USE_MOCKS"><button type="button" class="signout" @click="auth.logout()">Sign out</button></li>
+        <li v-if="!USE_MOCKS && auth.signedIn">
+          <button type="button" class="signout" @click="auth.logout()">Sign out</button>
+        </li>
+        <li v-else-if="!USE_MOCKS && route.name !== 'login'"><RouterLink :to="signInLink">Sign in</RouterLink></li>
       </ul>
     </nav>
   </header>

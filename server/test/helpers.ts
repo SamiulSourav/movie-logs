@@ -62,6 +62,8 @@ export function fakeTmdb(options: {
   related?: Record<number, number[]>
   similar?: Record<number, number[]>
   discover?: (genreIds: string | null) => number[]
+  keywords?: { id: number; name: string }[] // answers /search/keyword (names containing the query)
+  keywordMovies?: Record<number, number[]> // /discover/movie?with_keywords=<id>
   fail?: { status: number } | 'network'
 }) {
   const byId = new Map(options.movies.map((m) => [m.id, m]))
@@ -96,7 +98,15 @@ export function fakeTmdb(options: {
         credits: { cast: [{ name: 'B', order: 1 }, { name: 'A', order: 0 }], crew: [{ name: 'Dir', job: 'Director' }] },
       })
     }
-    if (path === '/discover/movie') return list(options.discover?.(url.searchParams.get('with_genres')) ?? [])
+    if (path === '/search/keyword') {
+      const q = url.searchParams.get('query')?.toLowerCase() ?? ''
+      return json({ page: 1, results: (options.keywords ?? []).filter((k) => k.name.toLowerCase().includes(q)) })
+    }
+    if (path === '/discover/movie') {
+      const keyword = url.searchParams.get('with_keywords')
+      if (keyword) return list(options.keywordMovies?.[Number(keyword)] ?? [])
+      return list(options.discover?.(url.searchParams.get('with_genres')) ?? [])
+    }
     return json({ status_message: `fake TMDB: no route for ${path}` }, 404)
   })
   vi.stubGlobal('fetch', fetchMock)

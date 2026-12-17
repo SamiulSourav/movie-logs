@@ -4,12 +4,13 @@ Track the movies you want to see and the ones you've watched, rate and take note
 
 ## Features
 
+- **Public browsing**: anyone can search movies, open their pages and get suggestions without signing in. Saving, rating and notes need sign-in.
 - **Search** any movie from TMDB and open its details.
 - **Library**: a watchlist and a watched list. Add a 1–5 star rating and notes to each movie.
-- **Suggestions** on the Discover page, once you've rated 3 movies. They use your ratings (low ones too), your notes and an optional mood, like "something funny". Each suggestion comes with a reason.
+- **Suggestions** on the Discover page. Once you've rated 3 movies, they use your ratings (low ones too), your notes and an optional mood, like "something funny". Before that, or signed out, they use only what you type ("time travel", "a funny heist"), and the page says so. Each suggestion comes with a reason.
   - Free by default, built from TMDB data.
   - Or written by Claude (`SUGGESTIONS=claude`). This is optional and each request is billed to your Anthropic account.
-- **Password login**: one password protects the whole app. The session cookie is signed, HttpOnly and lasts 30 days. Wrong-password attempts are throttled, and on Cloudflare there's also a sign-in limit shared by every instance.
+- **Password login**: one password protects your library, so only the owner can save. The session cookie is signed, HttpOnly and lasts 30 days. Wrong-password attempts are throttled, and on Cloudflare there's also a sign-in limit shared by every instance, plus a per-IP limit for visitors.
 - **Runs locally or on Cloudflare** from the same code. Pushing to `main` tests the code and then deploys it.
 
 ## Tools used
