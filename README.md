@@ -34,7 +34,52 @@ Track the movies you want to see and the ones you've watched, rate and take note
 
 ## Run locally
 
-Run `npm run dev` in both `server/` and `web/`, with `VITE_USE_MOCKS=false` in `web/.env`. Server setup (`.env`, TMDB token, password) is in [server/README.md](server/README.md).
+You need Node 22 and a TMDB read access token ([themoviedb.org](https://www.themoviedb.org/settings/api) → API → "API Read Access Token").
+
+**1. First time only: install and configure**
+
+```bash
+cd server
+npm install
+cp .env.example .env    # then edit .env: TMDB_TOKEN, APP_PASSWORD, SESSION_SECRET (openssl rand -base64 32)
+
+cd ../web
+npm install
+cp .env.example .env    # then edit .env: VITE_USE_MOCKS=false (true shows sample data, no server needed)
+```
+
+**2. Start both, in two terminals**
+
+```bash
+cd server && npm run dev    # API on http://127.0.0.1:3001, restarts on save
+cd web && npm run dev       # app on http://localhost:5173, forwards /api to the server
+```
+
+Open http://localhost:5173. Your data is in `server/data/movie-logs.db`. New database migrations are applied to it automatically when the server starts.
+
+**3. Check it**
+
+```bash
+cd server && npm test && npm run typecheck   # what GitHub runs before every deploy
+cd web && npm run build                      # typechecks and builds the frontend
+```
+
+### Try a branch before merging it
+
+```bash
+git fetch
+git checkout <branch>               # e.g. public-browsing
+cd server && npm install            # only needed if package.json changed
+cd ../web && npm install
+```
+
+Then start both as in step 2 and click through the change. If it's good, merge the pull request on GitHub; the push to `main` deploys it. Afterwards, come back to `main`:
+
+```bash
+git checkout main && git pull
+```
+
+Note: the visitor rate limit and the shared sign-in limit only exist on Cloudflare, so they don't apply in `npm run dev`. To run the Cloudflare version locally, see `npm run dev:cf` in [server/README.md](server/README.md#deploy-to-cloudflare).
 
 ## Deploy
 

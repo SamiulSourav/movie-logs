@@ -11,7 +11,7 @@ cp .env.example .env   # add TMDB_TOKEN, APP_PASSWORD and SESSION_SECRET (openss
 npm run dev            # http://127.0.0.1:3001/api, restarts on save
 ```
 
-The app asks for `APP_PASSWORD` before showing anything. Signing in sets a signed, HttpOnly cookie that lasts 30 days. Changing `APP_PASSWORD` or `SESSION_SECRET` signs everyone out.
+Anyone can search, open movie pages and get suggestions without signing in. Saving, rating, notes and the library need `APP_PASSWORD`. Signing in sets a signed, HttpOnly cookie that lasts 30 days. Changing `APP_PASSWORD` or `SESSION_SECRET` signs everyone out.
 
 Suggestions are free by default (built from TMDB data). To have Claude write them instead, set `SUGGESTIONS=claude` in `.env` and either run `ant auth login` or set `ANTHROPIC_API_KEY`. Each Claude suggestion request is billed to your Anthropic account.
 
