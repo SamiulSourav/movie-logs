@@ -27,6 +27,7 @@ interface EntryRow {
   tmdb_id: number
   status: LibraryStatus
   rating: number | null
+  favorite: number // 0 or 1
   notes: string
   watched_at: string | null
   updated_at: string
@@ -37,6 +38,7 @@ const toEntry = (row: EntryRow): LibraryEntry => ({
   tmdbId: row.tmdb_id,
   status: row.status,
   rating: row.rating,
+  favorite: row.favorite === 1,
   notes: row.notes,
   watchedAt: row.watched_at,
   updatedAt: row.updated_at,
@@ -56,12 +58,21 @@ export const library = {
   },
   async save(entry: LibraryEntry): Promise<LibraryEntry> {
     await sql().run(
-      `INSERT INTO library_entries (tmdb_id, status, rating, notes, watched_at, updated_at, movie)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO library_entries (tmdb_id, status, rating, favorite, notes, watched_at, updated_at, movie)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (tmdb_id) DO UPDATE SET
-         status = excluded.status, rating = excluded.rating, notes = excluded.notes,
+         status = excluded.status, rating = excluded.rating, favorite = excluded.favorite, notes = excluded.notes,
          watched_at = excluded.watched_at, updated_at = excluded.updated_at, movie = excluded.movie`,
-      [entry.tmdbId, entry.status, entry.rating, entry.notes, entry.watchedAt, entry.updatedAt, JSON.stringify(entry.movie)],
+      [
+        entry.tmdbId,
+        entry.status,
+        entry.rating,
+        entry.favorite ? 1 : 0,
+        entry.notes,
+        entry.watchedAt,
+        entry.updatedAt,
+        JSON.stringify(entry.movie),
+      ],
     )
     return entry
   },

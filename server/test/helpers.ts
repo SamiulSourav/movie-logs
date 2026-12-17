@@ -150,6 +150,7 @@ export function entry(
     tmdbId: id,
     status,
     rating,
+    favorite: false,
     notes: '',
     watchedAt: null,
     updatedAt,

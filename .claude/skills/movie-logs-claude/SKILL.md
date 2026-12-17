@@ -18,7 +18,7 @@ Claude is optional here. `SUGGESTIONS=tmdb` (the default) makes suggestions free
 ## The current call (keep this shape)
 
 - SDK: `@anthropic-ai/sdk` `^1.20.0` (TypeScript), with a lazy module-level client. If `config.ANTHROPIC_API_KEY` is set, it's passed as `apiKey`. Otherwise `new Anthropic({})` finds the env var or an `ant auth login` profile (Node only).
-- Prompt: a fixed `SYSTEM` string (weigh low ratings, real released films only, never library titles, reasons name the linked rated movies, no spoilers). The user message lists rated movies sorted high to low with notes cut to 300 chars, then unrated/watchlist titles, then the mood, then "Suggest N movies".
+- Prompt: a fixed `SYSTEM` string (weigh low ratings, real released films only, never library titles, reasons name the linked rated movies, no spoilers). The user message lists rated movies sorted high to low with notes cut to 300 chars, then unrated/wishlist titles, then the mood, then "Suggest N movies".
 - Output schema (zod `Suggestions`): `{ suggestions: [{ title, year: int | null, reason }] }`.
 - `client.beta.messages.parse({...})` with:
   - `model: 'claude-opus-5-5'` (exported as `MODEL`). Don't change the model unless the user asks.

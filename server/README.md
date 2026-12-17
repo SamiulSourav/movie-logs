@@ -42,8 +42,8 @@ Browsing is public; anything that saves needs the session cookie ("Sign in" colu
 | `GET /api/movies/:id` | no | `MovieDetails`, 404 if TMDB doesn't have it |
 | `POST /api/recommendations` `{ mood?, count?, previous? }` | no | `RecommendationBatch` (below) |
 | `GET /api/recommendations/latest` | yes | The last saved `RecommendationBatch`, 404 before the first one |
-| `GET /api/library?status=watchlist\|watched` | yes | `LibraryEntry[]`, newest first |
-| `PUT /api/library/:id` | yes | `LibraryEntry`. Adds or updates; an omitted field keeps its saved value, `null` clears it |
+| `GET /api/library?status=wishlist\|watched` | yes | `LibraryEntry[]`, newest first |
+| `PUT /api/library/:id` `{ status, rating?, favorite?, notes?, watchedAt? }` | yes | `LibraryEntry`. Adds or updates; an omitted field keeps its saved value, `null` clears it. `favorite: true` needs `status: 'watched'` (400 otherwise), and moving to `wishlist` clears it |
 | `DELETE /api/library/:id` | yes | 204 |
 | `GET /api/auth/session` | no | `AuthSession` (`{ authenticated }`) |
 | `POST /api/auth/login` `{ password }` | no | 204 and sets the session cookie; 401 wrong password; 429 after 10 wrong tries in 15 minutes, or (on Cloudflare) more than 5 attempts a minute from one IP |

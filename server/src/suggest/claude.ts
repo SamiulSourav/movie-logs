@@ -37,7 +37,7 @@ function describeLibrary(entries: LibraryEntry[]): string {
       const notes = e.notes.trim() ? ` - their notes: "${e.notes.trim().slice(0, 300)}"` : ''
       return `- ${label(e)}: ${e.rating}/5${notes}`
     })
-  const others = entries.filter((e) => e.rating === null).map((e) => `- ${label(e)} (${e.status === 'watched' ? 'watched, unrated' : 'on their watchlist'})`)
+  const others = entries.filter((e) => e.rating === null).map((e) => `- ${label(e)} (${e.status === 'watched' ? 'watched, unrated' : 'on their wishlist'})`)
   return [`Movies they rated (5 = loved, 1 = disliked):`, ...rated, '', `Also in their lists (do not suggest these):`, ...(others.length ? others : ['- none'])].join('\n')
 }
 

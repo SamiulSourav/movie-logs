@@ -64,11 +64,13 @@ export const mockApi = {
 
   async upsertLibraryEntry(tmdbId: number, input: LibraryEntryInput): Promise<LibraryEntry> {
     await delay()
+    if (input.favorite && input.status !== 'watched') throw new ApiError(400, 'favorite: Only watched movies can be favorites.')
     const prev = library.get(tmdbId)
     const entry: LibraryEntry = {
       tmdbId,
       status: input.status,
       rating: input.rating !== undefined ? input.rating : (prev?.rating ?? null),
+      favorite: input.status === 'watched' && (input.favorite ?? prev?.favorite ?? false),
       notes: input.notes ?? prev?.notes ?? '',
       watchedAt: input.watchedAt !== undefined ? input.watchedAt : (prev?.watchedAt ?? null),
       updatedAt: new Date().toISOString(),

@@ -7,7 +7,7 @@ import { getMovie, summaryOf } from '../tmdb'
 import type { LibraryEntry } from '../types'
 import { validate } from '../validate'
 
-const Status = z.enum(['watchlist', 'watched'])
+const Status = z.enum(['wishlist', 'watched'])
 
 const ListQuery = z.object({ status: Status.optional() })
 
@@ -15,8 +15,12 @@ const ListQuery = z.object({ status: Status.optional() })
 const EntryInput = z.object({
   status: Status,
   rating: z.number().int().min(1).max(5).nullable().optional(),
+  favorite: z.boolean().optional(),
   notes: z.string().max(2000).optional(),
   watchedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+}).refine((input) => !input.favorite || input.status === 'watched', {
+  path: ['favorite'],
+  message: 'Only watched movies can be favorites.',
 })
 
 function parseId(raw: string): number {
@@ -30,7 +34,7 @@ export const libraryRoutes = new Hono<AppEnv>()
   // GET /api/library?status=watched -> LibraryEntry[]
   .get('/', validate('query', ListQuery), async (c) => c.json(await library.list(c.req.valid('query').status)))
 
-  // PUT /api/library/:id -> LibraryEntry (adds, changes status, rates and edits notes)
+  // PUT /api/library/:id -> LibraryEntry (adds, changes status, rates, favorites and edits notes)
   .put('/:id{[0-9]+}', validate('json', EntryInput), async (c) => {
     const tmdbId = parseId(c.req.param('id'))
     const input = c.req.valid('json')
@@ -42,6 +46,8 @@ export const libraryRoutes = new Hono<AppEnv>()
       tmdbId,
       status: input.status,
       rating: input.rating !== undefined ? input.rating : (prev?.rating ?? null),
+      // Moving a movie back to the wishlist un-favorites it.
+      favorite: input.status === 'watched' && (input.favorite ?? prev?.favorite ?? false),
       notes: input.notes ?? prev?.notes ?? '',
       watchedAt: input.watchedAt !== undefined ? input.watchedAt : (prev?.watchedAt ?? null),
       updatedAt: new Date().toISOString(),

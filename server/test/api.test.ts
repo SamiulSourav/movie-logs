@@ -211,9 +211,9 @@ describe('library', () => {
   const put = (id: number, json: unknown) => call(`/api/library/${id}`, { method: 'PUT', json, cookie })
 
   it('adds a movie with its details cached from TMDB', async () => {
-    const { status, body } = await put(1, { status: 'watchlist' })
+    const { status, body } = await put(1, { status: 'wishlist' })
     expect(status).toBe(200)
-    expect(body).toMatchObject({ tmdbId: 1, status: 'watchlist', rating: null, notes: '', watchedAt: null })
+    expect(body).toMatchObject({ tmdbId: 1, status: 'wishlist', rating: null, favorite: false, notes: '', watchedAt: null })
     expect(body.movie).toMatchObject({ title: 'Arrival', genres: ['Science Fiction', 'Drama'] })
   })
 
@@ -229,18 +229,38 @@ describe('library', () => {
 
   it('rejects invalid input', async () => {
     expect((await put(1, { status: 'seen' })).status).toBe(400)
+    expect((await put(1, { status: 'watchlist' })).status).toBe(400) // the old name for wishlist
     expect((await put(1, { status: 'watched', rating: 6 })).status).toBe(400)
     expect((await put(1, { status: 'watched', notes: 'x'.repeat(2001) })).status).toBe(400)
     expect((await put(1, { status: 'watched', watchedAt: 'yesterday' })).status).toBe(400)
   })
 
+  it('favorites a watched movie, keeps it on later updates, and clears it on the way back to the wishlist', async () => {
+    await put(1, { status: 'watched', rating: 5 })
+    expect((await put(1, { status: 'watched', favorite: true })).body).toMatchObject({ favorite: true, rating: 5 })
+    expect((await put(1, { status: 'watched', notes: 'again' })).body.favorite).toBe(true)
+    expect((await put(1, { status: 'watched', favorite: false })).body.favorite).toBe(false)
+
+    await put(1, { status: 'watched', favorite: true })
+    expect((await put(1, { status: 'wishlist' })).body.favorite).toBe(false)
+    expect((await put(1, { status: 'watched' })).body.favorite).toBe(false) // not restored on re-watch
+  })
+
+  it('refuses to favorite a movie that is not watched', async () => {
+    const { status, body } = await put(1, { status: 'wishlist', favorite: true })
+    expect(status).toBe(400)
+    expect(body).toEqual({ message: 'favorite: Only watched movies can be favorites.' })
+    expect((await put(1, { status: 'wishlist', favorite: false })).status).toBe(200)
+    expect((await put(1, { status: 'watched', favorite: 'yes' })).status).toBe(400)
+  })
+
   it('returns 404 when adding a movie TMDB does not have', async () => {
-    expect((await put(999, { status: 'watchlist' })).status).toBe(404)
+    expect((await put(999, { status: 'wishlist' })).status).toBe(404)
   })
 
   it('lists entries, filters by status, and deletes', async () => {
     await put(1, { status: 'watched', rating: 4 })
-    await put(2, { status: 'watchlist' })
+    await put(2, { status: 'wishlist' })
     expect((await call('/api/library', { cookie })).body).toHaveLength(2)
     const watched = (await call('/api/library?status=watched', { cookie })).body
     expect(watched.map((e: { tmdbId: number }) => e.tmdbId)).toEqual([1])
