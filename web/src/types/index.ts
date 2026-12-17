@@ -1,7 +1,7 @@
 // DTOs shared between the API layer, stores and components.
 // Once the server exists, these can move to /shared as zod schemas.
 
-export type LibraryStatus = 'watchlist' | 'watched'
+export type LibraryStatus = 'wishlist' | 'watched'
 
 export interface MovieSummary {
   tmdbId: number
@@ -23,6 +23,7 @@ export interface LibraryEntry {
   tmdbId: number
   status: LibraryStatus
   rating: number | null // 1–5, null = unrated
+  favorite: boolean // only watched movies can be favorites
   notes: string
   watchedAt: string | null // ISO date
   updatedAt: string // ISO date
@@ -32,6 +33,7 @@ export interface LibraryEntry {
 export interface LibraryEntryInput {
   status: LibraryStatus
   rating?: number | null
+  favorite?: boolean // true is refused unless status is 'watched'; moving to the wishlist clears it
   notes?: string
   watchedAt?: string | null
 }

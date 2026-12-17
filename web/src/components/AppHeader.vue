@@ -19,7 +19,7 @@ const signInLink = useSignInLink()
         <li><RouterLink to="/search">Search</RouterLink></li>
         <li v-if="auth.signedIn">
           <RouterLink to="/library">
-            Library<span v-if="library.watchlist.length" class="count">{{ library.watchlist.length }}</span>
+            Library<span v-if="library.wishlist.length" class="count">{{ library.wishlist.length }}</span>
           </RouterLink>
         </li>
         <li><RouterLink to="/discover">Discover</RouterLink></li>

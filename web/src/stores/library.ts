@@ -18,8 +18,9 @@ export const useLibraryStore = defineStore('library', () => {
   const actionError = ref<string | null>(null)
 
   const all = computed(() => Object.values(entries.value))
-  const watchlist = computed(() => all.value.filter((e) => e.status === 'watchlist').sort(byRecent))
+  const wishlist = computed(() => all.value.filter((e) => e.status === 'wishlist').sort(byRecent))
   const watched = computed(() => all.value.filter((e) => e.status === 'watched').sort(byWatched))
+  const favorites = computed(() => watched.value.filter((e) => e.favorite))
   const ratedCount = computed(() => all.value.filter((e) => e.rating !== null).length)
 
   function entryFor(tmdbId: number): LibraryEntry | null {
@@ -47,6 +48,7 @@ export const useLibraryStore = defineStore('library', () => {
       tmdbId: movie.tmdbId,
       status: input.status,
       rating: input.rating !== undefined ? input.rating : (prev?.rating ?? null),
+      favorite: input.status === 'watched' && (input.favorite ?? prev?.favorite ?? false), // same rule as the server
       notes: input.notes ?? prev?.notes ?? '',
       watchedAt: input.watchedAt !== undefined ? input.watchedAt : (prev?.watchedAt ?? null),
       updatedAt: new Date().toISOString(),
@@ -66,8 +68,9 @@ export const useLibraryStore = defineStore('library', () => {
 
   const now = () => new Date().toISOString()
 
-  function addToWatchlist(movie: MovieSummary) {
-    return save(movie, { status: 'watchlist' })
+  // Moving a watched movie back to the wishlist also un-favorites it.
+  function addToWishlist(movie: MovieSummary) {
+    return save(movie, { status: 'wishlist' })
   }
 
   function markWatched(movie: MovieSummary) {
@@ -79,8 +82,15 @@ export const useLibraryStore = defineStore('library', () => {
     return save(movie, { status: 'watched', rating, watchedAt: entryFor(movie.tmdbId)?.watchedAt ?? now() })
   }
 
+  // Only watched movies can be favorites, so this is a no-op for anything else.
+  function toggleFavorite(movie: MovieSummary) {
+    const entry = entryFor(movie.tmdbId)
+    if (entry?.status !== 'watched') return Promise.resolve(null)
+    return save(movie, { status: 'watched', favorite: !entry.favorite })
+  }
+
   function saveNotes(movie: MovieSummary, notes: string) {
-    return save(movie, { status: entryFor(movie.tmdbId)?.status ?? 'watchlist', notes })
+    return save(movie, { status: entryFor(movie.tmdbId)?.status ?? 'wishlist', notes })
   }
 
   async function remove(tmdbId: number) {
@@ -101,7 +111,7 @@ export const useLibraryStore = defineStore('library', () => {
 
   return {
     entries, loadState, loadError, actionError,
-    watchlist, watched, ratedCount,
-    entryFor, fetchAll, addToWatchlist, markWatched, rate, saveNotes, remove, dismissError,
+    wishlist, watched, favorites, ratedCount,
+    entryFor, fetchAll, addToWishlist, markWatched, rate, toggleFavorite, saveNotes, remove, dismissError,
   }
 })

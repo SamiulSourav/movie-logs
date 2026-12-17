@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import FavoriteButton from './FavoriteButton.vue'
 import { useSignInLink } from '@/composables/useSignInLink'
 import { useAuthStore } from '@/stores/auth'
 import { useLibraryStore } from '@/stores/library'
@@ -20,24 +21,25 @@ const entry = computed(() => library.entryFor(props.movie.tmdbId))
     </RouterLink>
 
     <template v-else-if="!entry">
-      <button type="button" class="btn btn--primary" @click="library.addToWatchlist(movie)">Add to watchlist</button>
+      <button type="button" class="btn btn--primary" @click="library.addToWishlist(movie)">Add to wishlist</button>
       <button v-if="!compact" type="button" class="btn" @click="library.markWatched(movie)">Mark as watched</button>
     </template>
 
-    <template v-else-if="entry.status === 'watchlist'">
+    <template v-else-if="entry.status === 'wishlist'">
       <button type="button" class="btn" :class="{ 'btn--primary': !compact }" @click="library.markWatched(movie)">
         Mark as watched
       </button>
       <button v-if="!compact" type="button" class="btn btn--quiet" @click="library.remove(movie.tmdbId)">
-        Remove from watchlist
+        Remove from wishlist
       </button>
     </template>
 
     <template v-else>
       <span class="status__done">Watched</span>
-      <button v-if="!compact" type="button" class="btn btn--quiet" @click="library.addToWatchlist(movie)">
-        Move back to watchlist
-      </button>
+      <template v-if="!compact">
+        <FavoriteButton :movie="movie" />
+        <button type="button" class="btn btn--quiet" @click="library.addToWishlist(movie)">Move back to wishlist</button>
+      </template>
     </template>
   </div>
 </template>
