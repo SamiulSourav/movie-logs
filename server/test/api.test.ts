@@ -1,6 +1,7 @@
 // End-to-end tests of the HTTP API, run in-process against an in-memory database and a fake TMDB.
 import { generateSignedCookie } from 'hono/cookie'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setLoginLimiter } from '../src/auth'
 import { call, fakeTmdb, PASSWORD, SESSION_SECRET, signIn, useFreshDatabase, useTestConfig, type FakeMovie } from './helpers'
 
 const MOVIES: FakeMovie[] = [
@@ -78,6 +79,36 @@ describe('sign-in', () => {
     expect(blocked.status).toBe(429)
     expect(blocked.body.message).toMatch(/Too many wrong passwords/)
     expect((await from('203.0.113.8', PASSWORD)).status).toBe(204)
+  })
+})
+
+describe('shared sign-in limiter (Cloudflare LOGIN_LIMITER)', () => {
+  afterEach(() => setLoginLimiter(null))
+  const login = (password: string) =>
+    call('/api/auth/login', { method: 'POST', json: { password }, headers: { 'cf-connecting-ip': '198.51.100.9' } })
+
+  it('asks the limiter about the client IP before checking the password', async () => {
+    const limiter = vi.fn(async () => true)
+    setLoginLimiter(limiter)
+    expect((await login(PASSWORD)).status).toBe(204)
+    expect(limiter).toHaveBeenCalledWith('198.51.100.9')
+  })
+
+  it('refuses even the right password once the IP is over the limit', async () => {
+    setLoginLimiter(async () => false)
+    const res = await login(PASSWORD)
+    expect(res.status).toBe(429)
+    expect(res.body).toEqual({ message: 'Too many sign-in attempts. Wait a minute and try again.' })
+    expect(res.res.headers.get('set-cookie')).toBeNull()
+  })
+
+  it('still lets the owner in if the limiter itself fails', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    setLoginLimiter(async () => {
+      throw new Error('limiter down')
+    })
+    expect((await login(PASSWORD)).status).toBe(204)
+    expect(logged).toHaveBeenCalled()
   })
 })
 

@@ -13,11 +13,31 @@ const COOKIE = 'movie_logs_session'
 const SESSION_DAYS = 30
 const PUBLIC_PATHS = new Set(['/api/health', '/api/auth/login', '/api/auth/logout', '/api/auth/session'])
 
-// Wrong-password throttle, per client IP. In memory: each Worker instance (or the Node process) keeps its own
-// count, so also add a Cloudflare rate limiting rule for /api/auth/login when deployed.
+// Two limits on sign-in, per client IP:
+// 1. Wrong-password throttle (below), in memory: each Worker instance or the Node process keeps its own count.
+// 2. On Cloudflare, a shared limiter (the LOGIN_LIMITER binding in wrangler.jsonc) that counts every attempt
+//    across instances. src/worker.ts plugs it in with setLoginLimiter(); locally there is none.
 const MAX_FAILURES = 10
 const WINDOW_MS = 15 * 60_000
 const failures = new Map<string, { count: number; resetAt: number }>()
+
+/** Resolves false when this IP has used up its sign-in attempts. */
+export type LoginLimiter = (ip: string) => Promise<boolean>
+let loginLimiter: LoginLimiter | null = null
+export function setLoginLimiter(limiter: LoginLimiter | null) {
+  loginLimiter = limiter
+}
+
+async function withinSharedLimit(ip: string): Promise<boolean> {
+  if (!loginLimiter) return true
+  try {
+    return await loginLimiter(ip)
+  } catch (err) {
+    // Don't lock the owner out because the limiter is down; the in-memory throttle still applies.
+    console.error('Login rate limiter failed; allowing the attempt:', err)
+    return true
+  }
+}
 
 const signingKey = () => `${config.SESSION_SECRET}\n${config.APP_PASSWORD}`
 const clientIp = (c: Context) => c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local'
@@ -55,6 +75,7 @@ export const auth = new Hono()
     if (record && record.resetAt > now && record.count >= MAX_FAILURES) {
       fail(429, 'Too many wrong passwords. Wait 15 minutes and try again.')
     }
+    if (!(await withinSharedLimit(ip))) fail(429, 'Too many sign-in attempts. Wait a minute and try again.')
 
     if (!(await passwordMatches(c.req.valid('json').password))) {
       if (failures.size > 10_000) for (const [key, r] of failures) if (r.resetAt <= now) failures.delete(key)
