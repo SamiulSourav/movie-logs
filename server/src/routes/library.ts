@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { requireSession, type AppEnv } from '../auth'
+import { currentUser, requireSession, type AppEnv } from '../auth'
 import { library } from '../db'
 import { fail } from '../errors'
+import { publicLimit } from '../public-limit'
 import { getMovie, summaryOf } from '../tmdb'
 import type { LibraryEntry } from '../types'
 import { validate } from '../validate'
@@ -23,22 +24,32 @@ const EntryInput = z.object({
   message: 'Only watched movies can be favorites.',
 })
 
+// Keeps one account from filling the shared database (about 1 KB per movie).
+const MAX_ENTRIES = 5000
+
 function parseId(raw: string): number {
   const id = Number(raw)
   if (!Number.isSafeInteger(id) || id < 1) fail(404, 'That movie couldn’t be found.')
   return id
 }
 
+// Every route works on the signed-in user's own library only.
 export const libraryRoutes = new Hono<AppEnv>()
   .use(requireSession) // the whole library is private
   // GET /api/library?status=watched -> LibraryEntry[]
-  .get('/', validate('query', ListQuery), async (c) => c.json(await library.list(c.req.valid('query').status)))
+  .get('/', validate('query', ListQuery), async (c) =>
+    c.json(await library.list(currentUser(c).id, c.req.valid('query').status)),
+  )
 
   // PUT /api/library/:id -> LibraryEntry (adds, changes status, rates, favorites and edits notes)
-  .put('/:id{[0-9]+}', validate('json', EntryInput), async (c) => {
+  .put('/:id{[0-9]+}', publicLimit(1), validate('json', EntryInput), async (c) => {
+    const userId = currentUser(c).id
     const tmdbId = parseId(c.req.param('id'))
     const input = c.req.valid('json')
-    const prev = await library.get(tmdbId)
+    const prev = await library.get(userId, tmdbId)
+    if (!prev && (await library.count(userId)) >= MAX_ENTRIES) {
+      fail(400, `Your library is full (${MAX_ENTRIES} movies). Remove some to add more.`)
+    }
     // The first save fetches and caches the movie; later saves reuse the cached copy.
     const movie = prev?.movie ?? summaryOf(await getMovie(tmdbId))
 
@@ -53,11 +64,11 @@ export const libraryRoutes = new Hono<AppEnv>()
       updatedAt: new Date().toISOString(),
       movie,
     }
-    return c.json(await library.save(entry))
+    return c.json(await library.save(userId, entry))
   })
 
   // DELETE /api/library/:id -> 204 (also 204 when it wasn't there: the end state is the same)
   .delete('/:id{[0-9]+}', async (c) => {
-    await library.remove(parseId(c.req.param('id')))
+    await library.remove(currentUser(c).id, parseId(c.req.param('id')))
     return c.body(null, 204)
   })

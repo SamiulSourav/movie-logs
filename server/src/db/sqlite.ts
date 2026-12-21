@@ -12,6 +12,7 @@ export function sqliteDriver(path: string): SqlDriver {
   mkdirSync(dirname(path), { recursive: true })
   const db = new Database(path)
   db.pragma('journal_mode = WAL')
+  db.pragma('foreign_keys = ON') // D1 enforces foreign keys; match it locally
   migrate(db)
 
   return {

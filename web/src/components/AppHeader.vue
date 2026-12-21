@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
 import { USE_MOCKS } from '@/api/client'
-import { useSignInLink } from '@/composables/useSignInLink'
+import { useSignInLink, useSignUpLink } from '@/composables/useSignInLink'
 import { useAuthStore } from '@/stores/auth'
 import { useLibraryStore } from '@/stores/library'
 
@@ -9,6 +9,7 @@ const auth = useAuthStore()
 const library = useLibraryStore()
 const route = useRoute()
 const signInLink = useSignInLink()
+const signUpLink = useSignUpLink()
 </script>
 
 <template>
@@ -23,10 +24,17 @@ const signInLink = useSignInLink()
           </RouterLink>
         </li>
         <li><RouterLink to="/discover">Discover</RouterLink></li>
-        <li v-if="!USE_MOCKS && auth.signedIn">
-          <button type="button" class="signout" @click="auth.logout()">Sign out</button>
-        </li>
-        <li v-else-if="!USE_MOCKS && route.name !== 'login'"><RouterLink :to="signInLink">Sign in</RouterLink></li>
+        <template v-if="!USE_MOCKS && auth.signedIn">
+          <li v-if="auth.isAdmin"><RouterLink to="/admin">Accounts</RouterLink></li>
+          <li>
+            <RouterLink to="/account" class="me" :title="`Signed in as ${auth.user?.username}`">{{ auth.user?.username }}</RouterLink>
+          </li>
+          <li><button type="button" class="signout" @click="auth.logout()">Sign out</button></li>
+        </template>
+        <template v-else-if="!USE_MOCKS && route.name !== 'login' && route.name !== 'signup'">
+          <li><RouterLink :to="signInLink">Sign in</RouterLink></li>
+          <li><RouterLink :to="signUpLink">Create account</RouterLink></li>
+        </template>
       </ul>
     </nav>
   </header>
@@ -38,7 +46,8 @@ const signInLink = useSignInLink()
   display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; align-items: baseline; justify-content: space-between;
 }
 .brand { font-family: var(--font-display); font-weight: 700; font-size: 1.375rem; letter-spacing: -0.02em; text-decoration: none; }
-.nav { list-style: none; margin: 0; padding: 0; display: flex; gap: 1.5rem; }
+.nav { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+.me { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 .nav a { text-decoration: none; font-weight: 500; padding-bottom: 0.25rem; border-bottom: 3px solid transparent; }
 .nav a:hover { border-bottom-color: var(--line); }
 .nav a.router-link-active { border-bottom-color: var(--marquee); }

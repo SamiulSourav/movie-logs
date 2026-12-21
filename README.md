@@ -4,13 +4,14 @@ Track the movies you want to see and the ones you've watched, rate and take note
 
 ## Features
 
-- **Public browsing**: anyone can search movies, open their pages and get suggestions without signing in. Saving, rating and notes need sign-in.
+- **Public browsing**: anyone can search movies, open their pages and get suggestions without signing in. Saving, rating and notes need an account.
+- **Accounts**: anyone can sign up with a username and password, behind Cloudflare Turnstile's free bot check. Each library is private. Members can change their password or delete their account (and everything in it). The built-in `admin` account signs in with `APP_PASSWORD`, owns the data from before accounts existed, and can list accounts, reset a forgotten password and delete accounts. Passwords are stored as salted PBKDF2 hashes.
 - **Search** any movie from TMDB and open its details.
 - **Library**: a wishlist and a watched list. Add a 1–5 star rating and notes to each movie, mark watched movies as favorites, and filter the watched list to show only favorites.
 - **Suggestions** on the Discover page. Once you've rated 3 movies, they use your ratings (low ones too), your notes and an optional mood, like "something funny". Before that, or signed out, they use only what you type ("time travel", "a funny heist"), and the page says so. Each suggestion comes with a reason.
   - Free by default, built from TMDB data.
-  - Or written by Claude (`SUGGESTIONS=claude`). This is optional and each request is billed to your Anthropic account.
-- **Password login**: one password protects your library, so only the owner can save. The session cookie is signed, HttpOnly and lasts 30 days. Wrong-password attempts are throttled, and on Cloudflare there's also a sign-in limit shared by every instance, plus a per-IP limit for visitors.
+  - Or written by Claude (`SUGGESTIONS=claude`), for the admin only, since each request is billed to your Anthropic account.
+- **Sessions and limits**: the session cookie is signed, HttpOnly and lasts 30 days; changing your password signs out your other devices. Wrong-password attempts are throttled, and on Cloudflare there are sign-in and sign-up limits shared by every instance, plus request limits per visitor IP and per account.
 - **Runs locally or on Cloudflare** from the same code. Pushing to `main` tests the code and then deploys it.
 
 ## Tools used
@@ -22,7 +23,7 @@ Track the movies you want to see and the ones you've watched, rate and take note
 | Data | SQLite (better-sqlite3) locally, Cloudflare D1 when deployed. Both run the same SQL migrations. |
 | Movie data | TMDB API |
 | AI (optional) | Claude (`claude-opus-5-5`) through `@anthropic-ai/sdk`, with structured JSON output |
-| Hosting | Cloudflare Workers, with static assets for the frontend and a rate limit binding for sign-in (Wrangler) |
+| Hosting | Cloudflare Workers, with static assets for the frontend and rate limit bindings (Wrangler); Cloudflare Turnstile on sign-up |
 | Tests and CI | Vitest, `tsc` / `vue-tsc` typechecks, and a GitHub Actions deploy on push to `main` |
 
 ## Project layout
@@ -47,6 +48,13 @@ cd ../web
 npm install
 cp .env.example .env    # then edit .env: VITE_USE_MOCKS=false (true shows sample data, no server needed)
 ```
+
+Both `.env.example` files include Cloudflare's Turnstile **test keys**, which always pass, so sign-up works locally. If your `.env` files are older than accounts, add the keys yourself:
+
+- `server/.env`: `TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA`
+- `web/.env`: `VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA`
+
+Sign in as the admin with username `admin` and your `APP_PASSWORD`. Your existing movies belong to that account.
 
 **2. Start both, in two terminals**
 

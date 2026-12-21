@@ -1,7 +1,9 @@
-// Queries for the library and saved suggestions. The SQL runs unchanged on two drivers:
+// Queries for accounts, libraries and saved suggestions. The SQL runs unchanged on two drivers:
 // the local SQLite file (./sqlite.ts, used by `npm run dev`) and Cloudflare D1 (./d1.ts, used by the Worker).
 // Both are SQLite, so the schema lives once, in ../../migrations.
-import type { LibraryEntry, LibraryStatus, MovieSummary, Recommendation, RecommendationBatch } from '../types'
+// Libraries and suggestions belong to a user: every query on them takes the user's id, so one account
+// can never read or change another's.
+import type { AdminUser, LibraryEntry, LibraryStatus, MovieSummary, Recommendation, RecommendationBatch } from '../types'
 
 type Param = string | number | null
 
@@ -45,25 +47,120 @@ const toEntry = (row: EntryRow): LibraryEntry => ({
   movie: JSON.parse(row.movie) as MovieSummary,
 })
 
+export const ADMIN_ID = 1 // created by migrations/0004_accounts.sql
+
+export interface User {
+  id: number
+  username: string
+  passwordHash: string | null // null for the admin, whose password is APP_PASSWORD
+  isAdmin: boolean
+  sessionVersion: number
+  createdAt: string
+}
+
+interface UserRow {
+  id: number
+  username: string
+  password_hash: string | null
+  is_admin: number
+  session_version: number
+  created_at: string
+}
+
+const toUser = (row: UserRow): User => ({
+  id: row.id,
+  username: row.username,
+  passwordHash: row.password_hash,
+  isAdmin: row.is_admin === 1,
+  sessionVersion: row.session_version,
+  createdAt: row.created_at,
+})
+
+export const users = {
+  async byId(id: number): Promise<User | null> {
+    const row = await sql().first<UserRow>('SELECT * FROM users WHERE id = ?', [id])
+    return row ? toUser(row) : null
+  },
+  async byUsername(username: string): Promise<User | null> {
+    const row = await sql().first<UserRow>('SELECT * FROM users WHERE username = ?', [username])
+    return row ? toUser(row) : null
+  },
+  /** Returns null when the username is taken. */
+  async create(username: string, passwordHash: string): Promise<User | null> {
+    const createdAt = new Date().toISOString()
+    try {
+      await sql().run('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)', [
+        username,
+        passwordHash,
+        createdAt,
+      ])
+    } catch (err) {
+      if (/UNIQUE/i.test(String(err))) return null // two sign-ups raced for the same name
+      throw err
+    }
+    return users.byUsername(username)
+  },
+  /** Sets a new password and signs out the user's existing sessions (their cookies carry the old version). */
+  async setPassword(id: number, passwordHash: string): Promise<void> {
+    await sql().run('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?', [
+      passwordHash,
+      id,
+    ])
+  },
+  /** Deletes the account and everything saved under it. */
+  async remove(id: number): Promise<void> {
+    // Data first, account last: if this stops halfway, the account still exists and deleting again finishes it.
+    await sql().run('DELETE FROM library_entries WHERE user_id = ?', [id])
+    await sql().run('DELETE FROM recommendation_batches WHERE user_id = ?', [id])
+    await sql().run('DELETE FROM users WHERE id = ?', [id])
+  },
+  /** For the admin page: names, dates and how many movies each account saved (never which ones). */
+  async list(): Promise<AdminUser[]> {
+    const rows = await sql().all<{ id: number; username: string; is_admin: number; created_at: string; movies: number }>(
+      `SELECT u.id, u.username, u.is_admin, u.created_at, COUNT(e.tmdb_id) AS movies
+       FROM users u LEFT JOIN library_entries e ON e.user_id = u.id
+       GROUP BY u.id ORDER BY u.created_at DESC, u.id DESC`,
+    )
+    return rows.map((r) => ({
+      id: r.id,
+      username: r.username,
+      isAdmin: r.is_admin === 1,
+      createdAt: r.created_at,
+      libraryCount: r.movies,
+    }))
+  },
+}
+
 export const library = {
-  async list(status?: LibraryStatus): Promise<LibraryEntry[]> {
+  async list(userId: number, status?: LibraryStatus): Promise<LibraryEntry[]> {
     const rows = status
-      ? await sql().all<EntryRow>('SELECT * FROM library_entries WHERE status = ? ORDER BY updated_at DESC', [status])
-      : await sql().all<EntryRow>('SELECT * FROM library_entries ORDER BY updated_at DESC')
+      ? await sql().all<EntryRow>(
+          'SELECT * FROM library_entries WHERE user_id = ? AND status = ? ORDER BY updated_at DESC',
+          [userId, status],
+        )
+      : await sql().all<EntryRow>('SELECT * FROM library_entries WHERE user_id = ? ORDER BY updated_at DESC', [userId])
     return rows.map(toEntry)
   },
-  async get(tmdbId: number): Promise<LibraryEntry | null> {
-    const row = await sql().first<EntryRow>('SELECT * FROM library_entries WHERE tmdb_id = ?', [tmdbId])
+  async get(userId: number, tmdbId: number): Promise<LibraryEntry | null> {
+    const row = await sql().first<EntryRow>('SELECT * FROM library_entries WHERE user_id = ? AND tmdb_id = ?', [
+      userId,
+      tmdbId,
+    ])
     return row ? toEntry(row) : null
   },
-  async save(entry: LibraryEntry): Promise<LibraryEntry> {
+  async count(userId: number): Promise<number> {
+    const row = await sql().first<{ n: number }>('SELECT COUNT(*) AS n FROM library_entries WHERE user_id = ?', [userId])
+    return row?.n ?? 0
+  },
+  async save(userId: number, entry: LibraryEntry): Promise<LibraryEntry> {
     await sql().run(
-      `INSERT INTO library_entries (tmdb_id, status, rating, favorite, notes, watched_at, updated_at, movie)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (tmdb_id) DO UPDATE SET
+      `INSERT INTO library_entries (user_id, tmdb_id, status, rating, favorite, notes, watched_at, updated_at, movie)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (user_id, tmdb_id) DO UPDATE SET
          status = excluded.status, rating = excluded.rating, favorite = excluded.favorite, notes = excluded.notes,
          watched_at = excluded.watched_at, updated_at = excluded.updated_at, movie = excluded.movie`,
       [
+        userId,
         entry.tmdbId,
         entry.status,
         entry.rating,
@@ -76,24 +173,25 @@ export const library = {
     )
     return entry
   },
-  async remove(tmdbId: number): Promise<void> {
-    await sql().run('DELETE FROM library_entries WHERE tmdb_id = ?', [tmdbId])
+  async remove(userId: number, tmdbId: number): Promise<void> {
+    await sql().run('DELETE FROM library_entries WHERE user_id = ? AND tmdb_id = ?', [userId, tmdbId])
   },
 }
 
 export const recommendationBatches = {
-  async save(batch: RecommendationBatch): Promise<RecommendationBatch> {
-    await sql().run('INSERT INTO recommendation_batches (id, created_at, items, personalized) VALUES (?, ?, ?, ?)', [
-      batch.id,
-      batch.createdAt,
-      JSON.stringify(batch.items),
-      batch.personalized ? 1 : 0,
-    ])
+  /** Saves the batch and drops the user's older ones: only the latest is ever read. */
+  async save(userId: number, batch: RecommendationBatch): Promise<RecommendationBatch> {
+    await sql().run(
+      'INSERT INTO recommendation_batches (id, user_id, created_at, items, personalized) VALUES (?, ?, ?, ?, ?)',
+      [batch.id, userId, batch.createdAt, JSON.stringify(batch.items), batch.personalized ? 1 : 0],
+    )
+    await sql().run('DELETE FROM recommendation_batches WHERE user_id = ? AND id <> ?', [userId, batch.id])
     return batch
   },
-  async latest(): Promise<RecommendationBatch | null> {
+  async latest(userId: number): Promise<RecommendationBatch | null> {
     const row = await sql().first<{ id: string; created_at: string; items: string; personalized: number }>(
-      'SELECT * FROM recommendation_batches ORDER BY created_at DESC, rowid DESC LIMIT 1',
+      'SELECT * FROM recommendation_batches WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+      [userId],
     )
     return row
       ? {

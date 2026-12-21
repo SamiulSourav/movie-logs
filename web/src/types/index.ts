@@ -47,7 +47,7 @@ export interface RecommendationBatch {
   id: string
   createdAt: string
   items: Recommendation[]
-  // true: built from the signed-in owner's ratings; false: only from the typed text (visitors, or < 3 ratings)
+  // true: built from the signed-in user's ratings; false: only from the typed text (visitors, or < 3 ratings)
   personalized: boolean
 }
 
@@ -57,12 +57,47 @@ export interface RecommendationRequest {
   previous?: number[] // tmdbIds shown last time; they go to the back (visitors have no saved batches)
 }
 
+export interface SessionUser {
+  username: string
+  isAdmin: boolean
+}
+
 export interface AuthSession {
   authenticated: boolean
+  user: SessionUser | null
 }
 
 export interface LoginInput {
+  username: string
   password: string
+}
+
+export interface SignupInput {
+  username: string // 3-20 of a-z, 0-9, _ (stored lowercase)
+  password: string // 8-200 characters
+  turnstileToken: string // from the Turnstile widget on the sign-up form
+}
+
+export interface ChangePasswordInput {
+  currentPassword: string
+  newPassword: string
+}
+
+export interface DeleteAccountInput {
+  password: string
+}
+
+/** One row of the admin's account list: no library contents, only how many movies were saved. */
+export interface AdminUser {
+  id: number
+  username: string
+  isAdmin: boolean
+  createdAt: string
+  libraryCount: number
+}
+
+export interface ResetPasswordInput {
+  newPassword: string
 }
 
 export interface Paginated<T> {
