@@ -14,7 +14,7 @@ const Env = z.object({
   // tmdb = free suggestions from TMDB data; claude = Claude picks them (billed per request, needs credentials).
   SUGGESTIONS: z.enum(['tmdb', 'claude'], { error: 'SUGGESTIONS must be "tmdb" or "claude".' }).default('tmdb'),
   ANTHROPIC_API_KEY: z.string().trim().optional().transform((v) => v || undefined),
-  // The one password that unlocks the app.
+  // The password of the built-in "admin" account (everyone else's is stored hashed in the database).
   APP_PASSWORD: required('APP_PASSWORD', 'Choose a password for signing in.').pipe(
     z.string().min(8, 'APP_PASSWORD must be at least 8 characters.'),
   ),
@@ -22,6 +22,8 @@ const Env = z.object({
   SESSION_SECRET: required('SESSION_SECRET', 'Generate one with `openssl rand -base64 32`.').pipe(
     z.string().min(32, 'SESSION_SECRET must be at least 32 characters. Generate one with `openssl rand -base64 32`.'),
   ),
+  // Cloudflare Turnstile secret for the sign-up form. Without it, sign-up is switched off (503).
+  TURNSTILE_SECRET_KEY: z.string().trim().optional().transform((v) => v || undefined),
 })
 
 export type Config = z.infer<typeof Env>

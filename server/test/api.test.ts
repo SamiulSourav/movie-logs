@@ -3,7 +3,21 @@ import { generateSignedCookie } from 'hono/cookie'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLoginLimiter } from '../src/auth'
 import { setPublicLimiter } from '../src/public-limit'
-import { call, fakeTmdb, PASSWORD, SESSION_SECRET, signIn, useFreshDatabase, useTestConfig, type FakeMovie } from './helpers'
+import { users } from '../src/db'
+import {
+  call,
+  fakeTmdb,
+  HUMAN,
+  PASSWORD,
+  SESSION_SECRET,
+  signIn,
+  signUp,
+  TURNSTILE_SECRET,
+  USER_PASSWORD,
+  useFreshDatabase,
+  useTestConfig,
+  type FakeMovie,
+} from './helpers'
 
 const MOVIES: FakeMovie[] = [
   { id: 1, title: 'Arrival', genres: ['Science Fiction', 'Drama'], year: 2016 },
@@ -20,10 +34,13 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+const login = (username: string, password: string, headers?: Record<string, string>) =>
+  call('/api/auth/login', { method: 'POST', json: { username, password }, headers })
+
 describe('sign-in', () => {
-  it('keeps browsing public and the library private', async () => {
+  it('keeps browsing public and every library private', async () => {
     expect((await call('/api/health')).status).toBe(200)
-    expect((await call('/api/auth/session')).body).toEqual({ authenticated: false })
+    expect((await call('/api/auth/session')).body).toEqual({ authenticated: false, user: null })
     expect((await call('/api/movies/search?q=a')).status).toBe(200)
     expect((await call('/api/movies/1')).status).toBe(200)
 
@@ -33,6 +50,9 @@ describe('sign-in', () => {
       ['PUT', '/api/library/1', { status: 'watched', rating: 5 }],
       ['DELETE', '/api/library/1'],
       ['GET', '/api/recommendations/latest'],
+      ['PUT', '/api/account/password', { currentPassword: 'x', newPassword: 'long-enough' }],
+      ['DELETE', '/api/account', { password: 'x' }],
+      ['GET', '/api/admin/users'],
     ]
     for (const [method, path, json] of writes) {
       const { status, body } = await call(path, { method, json })
@@ -41,17 +61,27 @@ describe('sign-in', () => {
     }
   })
 
-  it('rejects an empty or wrong password', async () => {
-    expect((await call('/api/auth/login', { method: 'POST', json: { password: '' } })).status).toBe(400)
-    const wrong = await call('/api/auth/login', { method: 'POST', json: { password: 'nope' } })
-    expect(wrong.status).toBe(401)
-    expect(wrong.body).toEqual({ message: 'Wrong password.' })
-    expect(wrong.res.headers.get('set-cookie')).toBeNull()
+  it('signs the admin in with APP_PASSWORD, whatever the username’s case', async () => {
+    for (const username of ['admin', 'Admin', ' ADMIN ']) {
+      const { status, body } = await login(username, PASSWORD)
+      expect(status, username).toBe(200)
+      expect(body).toEqual({ authenticated: true, user: { username: 'admin', isAdmin: true } })
+    }
   })
 
-  it('sets an HttpOnly, SameSite=Lax session cookie for the right password', async () => {
-    const { status, res } = await call('/api/auth/login', { method: 'POST', json: { password: PASSWORD } })
-    expect(status).toBe(204)
+  it('gives the same answer for a wrong password and an unknown username', async () => {
+    expect((await login('admin', '')).status).toBe(400)
+    expect((await login('', PASSWORD)).status).toBe(400)
+    for (const [username, password] of [['admin', 'nope'], ['nobody', PASSWORD]]) {
+      const wrong = await login(username!, password!)
+      expect(wrong.status).toBe(401)
+      expect(wrong.body).toEqual({ message: 'Wrong username or password.' })
+      expect(wrong.res.headers.get('set-cookie')).toBeNull()
+    }
+  })
+
+  it('sets an HttpOnly, SameSite=Lax session cookie', async () => {
+    const { res } = await login('admin', PASSWORD)
     const cookie = res.headers.get('set-cookie')!
     expect(cookie).toMatch(/^movie_logs_session=/)
     expect(cookie).toMatch(/HttpOnly/)
@@ -60,9 +90,12 @@ describe('sign-in', () => {
     expect(cookie).not.toMatch(/Secure/) // plain http in tests; https requests get Secure
   })
 
-  it('accepts the session cookie, then rejects it after sign-out', async () => {
+  it('accepts the session cookie, and sign-out clears it', async () => {
     const cookie = await signIn()
-    expect((await call('/api/auth/session', { cookie })).body).toEqual({ authenticated: true })
+    expect((await call('/api/auth/session', { cookie })).body).toEqual({
+      authenticated: true,
+      user: { username: 'admin', isAdmin: true },
+    })
     expect((await call('/api/library', { cookie })).status).toBe(200)
 
     const out = await call('/api/auth/logout', { method: 'POST', cookie })
@@ -70,60 +103,123 @@ describe('sign-in', () => {
     expect(out.res.headers.get('set-cookie')).toMatch(/Max-Age=0/)
   })
 
-  it('rejects tampered and expired cookies', async () => {
-    expect((await call('/api/library', { cookie: 'movie_logs_session=9999999999999.forged' })).status).toBe(401)
+  it('rejects tampered, expired, outdated and old-style cookies', async () => {
+    const adminKey = `${SESSION_SECRET}\n${PASSWORD}`
+    const make = async (value: string, key = adminKey) =>
+      (await generateSignedCookie('movie_logs_session', value, key)).split(';')[0]!
+    const soon = Date.now() + 60_000
 
-    const key = `${SESSION_SECRET}\n${PASSWORD}`
-    const expired = (await generateSignedCookie('movie_logs_session', String(Date.now() - 1000), key)).split(';')[0]!
-    expect((await call('/api/library', { cookie: expired })).status).toBe(401)
-
-    const valid = (await generateSignedCookie('movie_logs_session', String(Date.now() + 60_000), key)).split(';')[0]!
-    expect((await call('/api/library', { cookie: valid })).status).toBe(200)
+    expect((await call('/api/library', { cookie: 'movie_logs_session=1:1:9999999999999.forged' })).status).toBe(401)
+    expect((await call('/api/library', { cookie: await make(`1:1:${Date.now() - 1000}`) })).status).toBe(401) // expired
+    expect((await call('/api/library', { cookie: await make(`1:2:${soon}`) })).status).toBe(401) // other version
+    expect((await call('/api/library', { cookie: await make(`1:1:${soon}`, SESSION_SECRET) })).status).toBe(401) // users' key
+    expect((await call('/api/library', { cookie: await make(String(soon)) })).status).toBe(401) // before accounts
+    expect((await call('/api/library', { cookie: await make(`1:1:${soon}`) })).status).toBe(200)
   })
 
   it('throttles an IP after 10 wrong passwords, without blocking other IPs', async () => {
-    const from = (ip: string, password: string) =>
-      call('/api/auth/login', { method: 'POST', json: { password }, headers: { 'cf-connecting-ip': ip } })
-    for (let i = 0; i < 10; i++) expect((await from('203.0.113.7', 'wrong')).status).toBe(401)
+    for (let i = 0; i < 10; i++) expect((await login('admin', 'wrong', { 'cf-connecting-ip': '203.0.113.7' })).status).toBe(401)
 
-    const blocked = await from('203.0.113.7', PASSWORD)
+    const blocked = await login('admin', PASSWORD, { 'cf-connecting-ip': '203.0.113.7' })
     expect(blocked.status).toBe(429)
     expect(blocked.body.message).toMatch(/Too many wrong passwords/)
-    expect((await from('203.0.113.8', PASSWORD)).status).toBe(204)
+    expect((await login('admin', PASSWORD, { 'cf-connecting-ip': '203.0.113.8' })).status).toBe(200)
+  })
+})
+
+describe('sign-up', () => {
+  const signup = (json: Record<string, unknown>, headers?: Record<string, string>) =>
+    call('/api/auth/signup', { method: 'POST', json: { password: USER_PASSWORD, turnstileToken: HUMAN, ...json }, headers })
+
+  it('creates an account, signs it in, and stores only a salted hash of the password', async () => {
+    const fetchMock = fakeTmdb({ movies: MOVIES })
+    const { status, body, res } = await signup({ username: '  Sam_1 ' }, { 'cf-connecting-ip': '198.51.100.30' })
+    expect(status).toBe(201)
+    expect(body).toEqual({ authenticated: true, user: { username: 'sam_1', isAdmin: false } }) // stored lowercase
+    const cookie = res.headers.get('set-cookie')!.split(';')[0]!
+    expect((await call('/api/library', { cookie })).body).toEqual([])
+
+    const turnstile = fetchMock.mock.calls.find(([u]) => String(u).includes('challenges.cloudflare.com'))!
+    expect(JSON.parse(String(turnstile[1]!.body))).toEqual({
+      secret: TURNSTILE_SECRET,
+      response: HUMAN,
+      remoteip: '198.51.100.30',
+    })
+
+    const stored = (await users.byUsername('sam_1'))!
+    expect(stored.passwordHash).toMatch(/^pbkdf2-sha256\$100000\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/)
+    expect(stored.passwordHash).not.toContain(USER_PASSWORD)
+    expect((await login('SAM_1', USER_PASSWORD)).status).toBe(200)
+  })
+
+  it('checks the username and password', async () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ username: 'ab' }, 'username: Use 3–20 letters, numbers or underscores.'],
+      [{ username: 'a'.repeat(21) }, 'username: Use 3–20 letters, numbers or underscores.'],
+      [{ username: 'two words' }, 'username: Use 3–20 letters, numbers or underscores.'],
+      [{ username: 'émile' }, 'username: Use 3–20 letters, numbers or underscores.'],
+      [{ username: 'Admin' }, 'username: That username isn’t available.'],
+      [{ username: 'root' }, 'username: That username isn’t available.'],
+      [{ username: 'sam', password: 'short' }, 'password: Use at least 8 characters.'],
+      [{ username: 'longname1', password: 'LongName1' }, 'password: Don’t use your username as your password.'],
+      [{ username: 'sam', turnstileToken: '' }, 'turnstileToken: Complete the “are you human” check.'],
+    ]
+    for (const [json, message] of cases) expect(await signup(json), JSON.stringify(json)).toMatchObject({ status: 400, body: { message } })
+  })
+
+  it('refuses a taken username, in any case', async () => {
+    await signUp('sam')
+    expect(await signup({ username: 'SAM' })).toMatchObject({ status: 409, body: { message: 'That username is taken. Try another.' } })
+  })
+
+  it('requires the Turnstile check to pass', async () => {
+    const res = await signup({ username: 'robot', turnstileToken: 'bot-token' })
+    expect(res).toMatchObject({ status: 400, body: { message: 'The “are you human” check didn’t pass. Try it again.' } })
+    expect(await users.byUsername('robot')).toBeNull()
+  })
+
+  it('is switched off until TURNSTILE_SECRET_KEY is set', async () => {
+    useTestConfig({ TURNSTILE_SECRET_KEY: '' })
+    try {
+      expect(await signup({ username: 'sam' })).toMatchObject({ status: 503, body: { message: 'Sign-up isn’t available yet.' } })
+    } finally {
+      useTestConfig()
+    }
   })
 })
 
 describe('shared sign-in limiter (Cloudflare LOGIN_LIMITER)', () => {
   afterEach(() => setLoginLimiter(null))
-  const login = (password: string) =>
-    call('/api/auth/login', { method: 'POST', json: { password }, headers: { 'cf-connecting-ip': '198.51.100.9' } })
+  const headers = { 'cf-connecting-ip': '198.51.100.9' }
 
-  it('asks the limiter about the client IP before checking the password', async () => {
+  it('counts sign-ins and sign-ups per client IP, before checking anything else', async () => {
     const limiter = vi.fn(async () => true)
     setLoginLimiter(limiter)
-    expect((await login(PASSWORD)).status).toBe(204)
-    expect(limiter).toHaveBeenCalledWith('198.51.100.9')
+    expect((await login('admin', PASSWORD, headers)).status).toBe(200)
+    await call('/api/auth/signup', { method: 'POST', json: { username: 'sam', password: USER_PASSWORD, turnstileToken: HUMAN }, headers })
+    expect(limiter.mock.calls).toEqual([['login:198.51.100.9'], ['signup:198.51.100.9']])
   })
 
-  it('refuses even the right password once the IP is over the limit', async () => {
+  it('refuses even the right password, or a valid sign-up, once the IP is over the limit', async () => {
     setLoginLimiter(async () => false)
-    const res = await login(PASSWORD)
-    expect(res.status).toBe(429)
-    expect(res.body).toEqual({ message: 'Too many sign-in attempts. Wait a minute and try again.' })
+    const res = await login('admin', PASSWORD, headers)
+    expect(res).toMatchObject({ status: 429, body: { message: 'Too many sign-in attempts. Wait a minute and try again.' } })
     expect(res.res.headers.get('set-cookie')).toBeNull()
+    const up = await call('/api/auth/signup', { method: 'POST', json: { username: 'sam', password: USER_PASSWORD, turnstileToken: HUMAN }, headers })
+    expect(up).toMatchObject({ status: 429, body: { message: 'Too many sign-up attempts. Wait a minute and try again.' } })
   })
 
-  it('still lets the owner in if the limiter itself fails', async () => {
+  it('still lets people in if the limiter itself fails', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     setLoginLimiter(async () => {
       throw new Error('limiter down')
     })
-    expect((await login(PASSWORD)).status).toBe(204)
+    expect((await login('admin', PASSWORD, headers)).status).toBe(200)
     expect(logged).toHaveBeenCalled()
   })
 })
 
-describe('visitor rate limit (Cloudflare PUBLIC_LIMITER)', () => {
+describe('rate limit (Cloudflare PUBLIC_LIMITER)', () => {
   afterEach(() => setPublicLimiter(null))
   const headers = { 'cf-connecting-ip': '198.51.100.20' }
 
@@ -135,9 +231,22 @@ describe('visitor rate limit (Cloudflare PUBLIC_LIMITER)', () => {
     await call('/api/movies/1', { headers })
     await call('/api/recommendations', { method: 'POST', json: {}, headers })
     expect(limiter.mock.calls).toEqual([
-      ['198.51.100.20', 1],
-      ['198.51.100.20', 1],
-      ['198.51.100.20', 5],
+      ['ip:198.51.100.20', 1],
+      ['ip:198.51.100.20', 1],
+      ['ip:198.51.100.20', 5],
+    ])
+  })
+
+  it('charges signed-in users per account, including library saves', async () => {
+    const cookie = await signUp('sam')
+    const id = (await users.byUsername('sam'))!.id
+    const limiter = vi.fn(async () => true)
+    setPublicLimiter(limiter)
+    await call('/api/movies/search?q=a', { cookie, headers })
+    await call('/api/library/1', { method: 'PUT', json: { status: 'wishlist' }, cookie, headers })
+    expect(limiter.mock.calls).toEqual([
+      [`user:${id}`, 1],
+      [`user:${id}`, 1],
     ])
   })
 
@@ -147,7 +256,7 @@ describe('visitor rate limit (Cloudflare PUBLIC_LIMITER)', () => {
     expect(res).toMatchObject({ status: 429, body: { message: 'Too many requests. Wait a minute and try again.' } })
   })
 
-  it('never limits the signed-in owner, and lets visitors through if the limiter fails', async () => {
+  it('never limits the admin, and lets requests through if the limiter fails', async () => {
     const limiter = vi.fn(async () => false)
     setPublicLimiter(limiter)
     const cookie = await signIn()
@@ -366,4 +475,185 @@ describe('suggestions when signed in', () => {
 it('answers unknown routes with a JSON 404 once signed in', async () => {
   const cookie = await signIn()
   expect(await call('/api/nope', { cookie })).toMatchObject({ status: 404, body: { message: 'No route for GET /api/nope' } })
+})
+
+describe('privacy between accounts', () => {
+  const put = (cookie: string, id: number, json: unknown) => call(`/api/library/${id}`, { method: 'PUT', json, cookie })
+  const ids = async (cookie: string) => ((await call('/api/library', { cookie })).body as { tmdbId: number }[]).map((e) => e.tmdbId)
+
+  it('keeps each library to its own account', async () => {
+    const admin = await signIn()
+    const sam = await signUp('sam')
+    await put(admin, 1, { status: 'watched', rating: 5, notes: 'mine' })
+    await put(sam, 1, { status: 'wishlist' })
+    await put(sam, 2, { status: 'wishlist' })
+
+    expect(await ids(admin)).toEqual([1])
+    expect((await ids(sam)).sort()).toEqual([1, 2])
+    const adminEntry = (await call('/api/library', { cookie: admin })).body[0]
+    expect(adminEntry).toMatchObject({ status: 'watched', rating: 5, notes: 'mine' }) // sam's save didn't touch it
+
+    await call('/api/library/1', { method: 'DELETE', cookie: sam })
+    expect(await ids(admin)).toEqual([1])
+    expect(await ids(sam)).toEqual([2])
+  })
+
+  it('keeps saved suggestions to their own account', async () => {
+    fakeTmdb({ ...{ movies: MOVIES }, discover: () => [10] })
+    const admin = await signIn()
+    const sam = await signUp('sam')
+    expect((await call('/api/recommendations', { method: 'POST', json: { count: 1 }, cookie: admin })).status).toBe(200)
+    expect((await call('/api/recommendations/latest', { cookie: admin })).status).toBe(200)
+    expect((await call('/api/recommendations/latest', { cookie: sam })).status).toBe(404)
+  })
+
+  it('never lets a cookie be edited to another account', async () => {
+    const sam = await signUp('sam')
+    await signUp('kim')
+    const kimId = (await users.byUsername('kim'))!.id
+    // Same signature, other user id: the signature no longer matches.
+    const forged = sam.replace(/=(\d+)%3A/, `=${kimId}%3A`).replace(/=(\d+):/, `=${kimId}:`)
+    expect(forged).not.toBe(sam)
+    expect((await call('/api/auth/session', { cookie: forged })).body).toEqual({ authenticated: false, user: null })
+  })
+
+  it('signs only the admin out when APP_PASSWORD changes', async () => {
+    const admin = await signIn()
+    const sam = await signUp('sam')
+    useTestConfig({ APP_PASSWORD: 'a-brand-new-admin-password' })
+    try {
+      expect((await call('/api/library', { cookie: admin })).status).toBe(401)
+      expect((await call('/api/library', { cookie: sam })).status).toBe(200)
+    } finally {
+      useTestConfig()
+    }
+  })
+
+  it('uses Claude for the admin only: other accounts get free suggestions even with SUGGESTIONS=claude', async () => {
+    const sam = await signUp('sam')
+    for (const [id, rating] of [[1, 5], [2, 4], [3, 2]] as const) {
+      await call(`/api/library/${id}`, { method: 'PUT', json: { status: 'watched', rating }, cookie: sam })
+    }
+    useTestConfig({ SUGGESTIONS: 'claude' })
+    try {
+      const fetchMock = fakeTmdb({ movies: MOVIES, related: { 1: [10, 11], 2: [10, 11], 3: [10] } })
+      const { status, body } = await call('/api/recommendations', { method: 'POST', json: { count: 2 }, cookie: sam })
+      expect(status).toBe(200)
+      expect(body.personalized).toBe(true)
+      expect(fetchMock.mock.calls.every(([u]) => String(u).startsWith('https://tmdb.test/'))).toBe(true)
+    } finally {
+      useTestConfig()
+    }
+  })
+})
+
+describe('your account', () => {
+  const changePassword = (cookie: string, currentPassword: string, newPassword: string) =>
+    call('/api/account/password', { method: 'PUT', json: { currentPassword, newPassword }, cookie })
+
+  it('changes the password, keeps this browser signed in, and signs out other sessions', async () => {
+    const here = await signUp('sam')
+    const elsewhere = await signIn('sam', USER_PASSWORD)
+
+    expect(await changePassword(here, 'wrong-password', 'new-password-2')).toMatchObject({
+      status: 400,
+      body: { message: 'currentPassword: That isn’t your current password.' },
+    })
+    expect((await changePassword(here, USER_PASSWORD, 'short')).status).toBe(400)
+    expect((await changePassword(here, USER_PASSWORD, 'SAM')).status).toBe(400)
+
+    const { status, res } = await changePassword(here, USER_PASSWORD, 'new-password-2')
+    expect(status).toBe(204)
+    const renewed = res.headers.get('set-cookie')!.split(';')[0]!
+    expect((await call('/api/library', { cookie: renewed })).status).toBe(200)
+    expect((await call('/api/library', { cookie: here })).status).toBe(401) // the old cookie carries the old version
+    expect((await call('/api/library', { cookie: elsewhere })).status).toBe(401)
+    expect((await login('sam', USER_PASSWORD)).status).toBe(401)
+    expect((await login('sam', 'new-password-2')).status).toBe(200)
+  })
+
+  it('deletes the account and everything in it, after checking the password', async () => {
+    const sam = await signUp('sam')
+    await call('/api/library/1', { method: 'PUT', json: { status: 'watched', rating: 4 }, cookie: sam })
+
+    expect((await call('/api/account', { method: 'DELETE', json: { password: 'wrong-password' }, cookie: sam })).status).toBe(400)
+    const { status, res } = await call('/api/account', { method: 'DELETE', json: { password: USER_PASSWORD }, cookie: sam })
+    expect(status).toBe(204)
+    expect(res.headers.get('set-cookie')).toMatch(/Max-Age=0/)
+
+    expect((await call('/api/library', { cookie: sam })).status).toBe(401)
+    expect((await login('sam', USER_PASSWORD)).status).toBe(401)
+    expect((await call('/api/admin/users', { cookie: await signIn() })).body.map((u: { username: string }) => u.username)).toEqual(['admin'])
+    await signUp('sam') // the name is free again, with an empty library
+    expect((await call('/api/library', { cookie: await signIn('sam', USER_PASSWORD) })).body).toEqual([])
+  })
+
+  it('never hands a deleted account’s id, or its old cookies, to a new account', async () => {
+    const old = await signUp('sam')
+    const oldId = (await users.byUsername('sam'))!.id
+    await call('/api/account', { method: 'DELETE', json: { password: USER_PASSWORD }, cookie: old })
+    await signUp('kim')
+    expect((await users.byUsername('kim'))!.id).toBeGreaterThan(oldId)
+    expect((await call('/api/auth/session', { cookie: old })).body).toEqual({ authenticated: false, user: null })
+  })
+
+  it('leaves the admin password to APP_PASSWORD and never deletes the admin', async () => {
+    const admin = await signIn()
+    expect((await changePassword(admin, PASSWORD, 'new-password-2')).body.message).toMatch(/APP_PASSWORD/)
+    const del = await call('/api/account', { method: 'DELETE', json: { password: PASSWORD }, cookie: admin })
+    expect(del).toMatchObject({ status: 400, body: { message: 'The admin account can’t be deleted.' } })
+    expect((await login('admin', PASSWORD)).status).toBe(200)
+  })
+})
+
+describe('admin', () => {
+  it('is for the admin only', async () => {
+    const sam = await signUp('sam')
+    const res = await call('/api/admin/users', { cookie: sam })
+    expect(res).toMatchObject({ status: 403, body: { message: 'Only the admin can do that.' } })
+    expect((await call('/api/admin/users/1', { method: 'DELETE', cookie: sam })).status).toBe(403)
+  })
+
+  it('lists accounts with how many movies each saved, but not which', async () => {
+    const admin = await signIn()
+    const sam = await signUp('sam')
+    await call('/api/library/1', { method: 'PUT', json: { status: 'watched', rating: 4 }, cookie: sam })
+    await call('/api/library/2', { method: 'PUT', json: { status: 'wishlist' }, cookie: sam })
+
+    const { status, body } = await call('/api/admin/users', { cookie: admin })
+    expect(status).toBe(200)
+    expect(body).toEqual([
+      { id: expect.any(Number), username: 'sam', isAdmin: false, createdAt: expect.any(String), libraryCount: 2 },
+      { id: 1, username: 'admin', isAdmin: true, createdAt: expect.any(String), libraryCount: 0 },
+    ])
+  })
+
+  it('resets a forgotten password and signs that account out', async () => {
+    const admin = await signIn()
+    const sam = await signUp('sam')
+    const id = (await users.byUsername('sam'))!.id
+    const reset = (target: number, newPassword: string) =>
+      call(`/api/admin/users/${target}/password`, { method: 'PUT', json: { newPassword }, cookie: admin })
+
+    expect((await reset(id, 'short')).status).toBe(400)
+    expect((await reset(id, 'given-by-admin')).status).toBe(204)
+    expect((await call('/api/library', { cookie: sam })).status).toBe(401)
+    expect((await login('sam', 'given-by-admin')).status).toBe(200)
+
+    expect((await reset(1, 'given-by-admin')).status).toBe(400) // not the admin itself
+    expect((await reset(9999, 'given-by-admin')).status).toBe(404)
+  })
+
+  it('deletes an account and its data, but never the admin', async () => {
+    const admin = await signIn()
+    const sam = await signUp('sam')
+    await call('/api/library/1', { method: 'PUT', json: { status: 'watched', rating: 4 }, cookie: sam })
+    const id = (await users.byUsername('sam'))!.id
+
+    expect((await call(`/api/admin/users/${id}`, { method: 'DELETE', cookie: admin })).status).toBe(204)
+    expect((await call('/api/library', { cookie: sam })).status).toBe(401)
+    expect((await call('/api/admin/users', { cookie: admin })).body).toHaveLength(1)
+    expect((await call(`/api/admin/users/${id}`, { method: 'DELETE', cookie: admin })).status).toBe(404)
+    expect((await call('/api/admin/users/1', { method: 'DELETE', cookie: admin })).status).toBe(400)
+  })
 })

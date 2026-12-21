@@ -7,9 +7,12 @@ import { setDriver } from '../src/db'
 import { sqliteDriver } from '../src/db/sqlite'
 import type { LibraryEntry, LibraryStatus } from '../src/types'
 
-export const PASSWORD = 'correct-horse'
+export const PASSWORD = 'correct-horse' // the admin's (APP_PASSWORD)
 export const SESSION_SECRET = 'test-secret-'.padEnd(40, 'x')
 export const TMDB_URL = 'https://tmdb.test/3'
+export const TURNSTILE_SECRET = 'test-turnstile-secret'
+export const HUMAN = 'human-token' // the fake Turnstile accepts only this token
+export const USER_PASSWORD = 'user-password-1'
 
 export const GENRES: Record<string, number> = {
   Action: 28, Comedy: 35, Crime: 80, Drama: 18, Horror: 27, 'Science Fiction': 878, Thriller: 53,
@@ -31,6 +34,7 @@ export function useTestConfig(overrides: Record<string, string> = {}) {
     TMDB_API_URL: TMDB_URL,
     APP_PASSWORD: PASSWORD,
     SESSION_SECRET,
+    TURNSTILE_SECRET_KEY: TURNSTILE_SECRET,
     ...overrides,
   })
   if (problems.length) throw new Error(problems.join(' '))
@@ -54,8 +58,9 @@ const asTmdb = (m: FakeMovie) => ({
 })
 
 /**
- * Replaces global fetch with a fake TMDB. `related[id]` is the "also liked" list for a movie;
- * `discover(genreIds)` answers /discover/movie. Returns the mock so tests can inspect requests.
+ * Replaces global fetch with a fake TMDB (and a fake Turnstile, which passes only the HUMAN token).
+ * `related[id]` is the "also liked" list for a movie; `discover(genreIds)` answers /discover/movie.
+ * Returns the mock so tests can inspect requests.
  */
 export function fakeTmdb(options: {
   movies: FakeMovie[]
@@ -71,10 +76,14 @@ export function fakeTmdb(options: {
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   const list = (ids: number[]) => json({ page: 1, total_pages: 1, results: ids.map((id) => asTmdb(byId.get(id)!)) })
 
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input))
+    if (url.hostname === 'challenges.cloudflare.com') {
+      const { secret, response } = JSON.parse(String(init?.body)) as { secret: string; response: string }
+      return json({ success: secret === TURNSTILE_SECRET && response === HUMAN })
+    }
     if (options.fail === 'network') throw new TypeError('fetch failed')
     if (options.fail) return json({ status_message: 'nope' }, options.fail.status)
-    const url = new URL(String(input))
     const path = url.pathname.replace('/3', '')
     let m: RegExpMatchArray | null
     if (path === '/genre/movie/list') return json({ genres: Object.entries(GENRES).map(([name, id]) => ({ id, name })) })
@@ -131,11 +140,23 @@ export async function call(
   return { status: res.status, body: body as any, res }
 }
 
-/** Signs in and returns the Cookie header value to send with later requests. */
-export async function signIn(): Promise<string> {
-  const { status, res } = await call('/api/auth/login', { method: 'POST', json: { password: PASSWORD } })
-  if (status !== 204) throw new Error(`sign-in failed with ${status}`)
-  return res.headers.get('set-cookie')!.split(';')[0]!
+const cookieOf = (res: Response) => res.headers.get('set-cookie')!.split(';')[0]!
+
+/** Signs in (as the admin by default) and returns the Cookie header value to send with later requests. */
+export async function signIn(username = 'admin', password = PASSWORD): Promise<string> {
+  const { status, res } = await call('/api/auth/login', { method: 'POST', json: { username, password } })
+  if (status !== 200) throw new Error(`sign-in as ${username} failed with ${status}`)
+  return cookieOf(res)
+}
+
+/** Creates an account (needs fakeTmdb for the Turnstile check) and returns its session cookie. */
+export async function signUp(username: string, password = USER_PASSWORD): Promise<string> {
+  const { status, res, body } = await call('/api/auth/signup', {
+    method: 'POST',
+    json: { username, password, turnstileToken: HUMAN },
+  })
+  if (status !== 201) throw new Error(`sign-up as ${username} failed with ${status}: ${body?.message}`)
+  return cookieOf(res)
 }
 
 export function entry(

@@ -24,7 +24,7 @@
 			"migrations_dir": "migrations"
 		}
 	],
-	// Sign-in attempts per client IP, counted across Worker instances (src/auth.ts): 5 per minute.
+	// Sign-in and sign-up attempts per client IP, counted across Worker instances (src/auth.ts): 5 a minute each.
 	// namespace_id is any number you pick, unique among rate limiters in your Cloudflare account.
 	"ratelimits": [
 		{
@@ -36,8 +36,8 @@
 			}
 		},
 		{
-			// Signed-out visitors, per IP (src/public-limit.ts): 60 units a minute. A search or movie page
-			// costs 1, a suggestion request 5 (it makes about 10 TMDB calls). Signed-in use isn't limited.
+			// Visitors per IP and signed-in users per account (src/public-limit.ts): 60 units a minute. A search,
+			// movie page or library save costs 1, a suggestion request 5 (about 10 TMDB calls). The admin isn't limited.
 			"name": "PUBLIC_LIMITER",
 			"namespace_id": "1002",
 			"simple": {
@@ -46,8 +46,8 @@
 			}
 		}
 	],
-	// Non-secret settings. Secrets (TMDB_TOKEN, APP_PASSWORD, SESSION_SECRET, ANTHROPIC_API_KEY) are set with
-	// `npx wrangler secret put NAME`, and locally in .dev.vars.
+	// Non-secret settings. Secrets (TMDB_TOKEN, APP_PASSWORD, SESSION_SECRET, TURNSTILE_SECRET_KEY,
+	// ANTHROPIC_API_KEY) are set with `npx wrangler secret put NAME`, and locally in .dev.vars.
 	"vars": {
 		"SUGGESTIONS": "tmdb"
 	},

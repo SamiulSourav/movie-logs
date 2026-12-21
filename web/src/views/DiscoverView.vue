@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import RecCard from '@/components/RecCard.vue'
-import { useSignInLink } from '@/composables/useSignInLink'
+import { useSignInLink, useSignUpLink } from '@/composables/useSignInLink'
 import { useAuthStore } from '@/stores/auth'
 import { MIN_RATINGS, useRecommendationsStore } from '@/stores/recommendations'
 
 const auth = useAuthStore()
 const recs = useRecommendationsStore()
 const signInLink = useSignInLink()
+const signUpLink = useSignUpLink()
 const mood = ref('')
 
 const usesTaste = computed(() => auth.signedIn && recs.ratingsNeeded === 0)
@@ -32,8 +33,9 @@ function submit() {
     <p v-else class="page-lede">Describe what you’re in the mood for and get well-reviewed movies to match.</p>
 
     <p v-if="!auth.signedIn" class="notice gate">
-      These suggestions only use what you type. <RouterLink :to="signInLink">Sign in</RouterLink> and rate
-      {{ MIN_RATINGS }} movies to get picks based on your taste.
+      These suggestions only use what you type. <RouterLink :to="signUpLink">Create a free account</RouterLink> (or
+      <RouterLink :to="signInLink">sign in</RouterLink>) and rate {{ MIN_RATINGS }} movies to get picks based on your
+      taste.
     </p>
     <p v-else-if="recs.ratingsNeeded" class="notice gate">
       Rate {{ recs.ratingsNeeded }} more {{ recs.ratingsNeeded === 1 ? 'movie' : 'movies' }} to get picks based on your

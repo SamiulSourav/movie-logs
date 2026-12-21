@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { logger } from 'hono/logger'
 import { auth, loadSession, type AppEnv } from './auth'
+import { account } from './routes/account'
+import { admin } from './routes/admin'
 import { libraryRoutes } from './routes/library'
 import { movies } from './routes/movies'
 import { recommendations } from './routes/recommendations'
@@ -9,10 +11,12 @@ import { recommendations } from './routes/recommendations'
 export const app = new Hono<AppEnv>().basePath('/api')
 
 app.use(logger())
-app.use(loadSession) // sets c.get('signedIn'); private routes add requireSession
+app.use(loadSession) // sets c.get('user'); private routes add requireSession or requireAdmin
 
 app.get('/health', (c) => c.json({ ok: true }))
 app.route('/auth', auth)
+app.route('/account', account)
+app.route('/admin', admin)
 app.route('/movies', movies)
 app.route('/library', libraryRoutes)
 app.route('/recommendations', recommendations)

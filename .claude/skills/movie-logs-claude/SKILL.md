@@ -5,12 +5,16 @@ description: Compact Claude API reference for this repo (server/src/suggest/clau
 
 # Claude in movie-logs
 
+## Repo rule
+
+**Never commit or push without asking.** Leave changes uncommitted on a branch and tell the user what changed; they check it locally first, then say when to commit and push. This applies to every change in this repo, not only Claude ones.
+
 Claude is optional here. `SUGGESTIONS=tmdb` (the default) makes suggestions free from TMDB data. `SUGGESTIONS=claude` sends each request to Claude and bills it. Server code: `server/src/suggest/claude.ts`, chosen in `server/src/suggest/index.ts`.
 
 ## Where it's wired
 
 - `server/src/config.ts`: `SUGGESTIONS` (`tmdb` | `claude`, default `tmdb`) and optional `ANTHROPIC_API_KEY` (blank = unset). Tested in `server/test/config.test.ts`.
-- `server/src/routes/recommendations.ts`: `POST /api/recommendations` with `{ mood?: ≤120 chars, count: 1–10, default 5, previous?: ids }`. Public. Claude runs only when signed in with ≥3 rated movies (`suggest/index.ts`); visitors and owners with fewer ratings always get free text-only picks (`suggestFromText`), so visitors can never spend Claude credits. One Claude request at a time per instance (429 "already on their way"). Signed-in batches are saved via `recommendationBatches`; `GET /latest` (sign-in only) returns the last one.
+- `server/src/routes/recommendations.ts`: `POST /api/recommendations` with `{ mood?: ≤120 chars, count: 1–10, default 5, previous?: ids }`. Public. Claude runs only for the **admin account** with ≥3 rated movies (`recommend(..., { allowClaude })` in `suggest/index.ts`, set from `user.isAdmin` in the route). Visitors and other accounts always get free picks (`suggestFromText` / `suggestFromTmdb`), so nobody but the site owner can spend Claude credits. Keep it that way: anyone can sign up. One Claude request at a time per instance (429 "already on their way"). Signed-in batches are saved per user via `recommendationBatches` (latest only); `GET /latest` (sign-in only) returns it.
 - `server/src/index.ts` (Node) logs the active source and `MODEL` at startup. `server/src/worker.ts` (Cloudflare) loads the same config from vars/secrets.
 - Frontend: only `web/src/stores/recommendations.ts` + `DiscoverView.vue` call the endpoint. They don't know which source is used.
 - Tests: `server/test/suggest.test.ts` covers only the TMDB source. `claude.ts` has **no tests**. If you add some, mock `@anthropic-ai/sdk` and `searchMovies`, and never hit the real API (CI runs `npm test` before every deploy).

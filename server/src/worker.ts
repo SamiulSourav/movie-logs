@@ -1,6 +1,6 @@
 // Cloudflare Worker entry. The frontend (web/dist) is served by Workers static assets; only /api/* reaches
-// this code (see wrangler.jsonc). Settings come from vars and secrets, data from the D1 binding, and sign-in
-// attempts and visitors' requests are counted by the LOGIN_LIMITER and PUBLIC_LIMITER rate limit bindings.
+// this code (see wrangler.jsonc). Settings come from vars and secrets, data from the D1 binding. Sign-in and
+// sign-up attempts are counted by the LOGIN_LIMITER binding, and visitors' and users' requests by PUBLIC_LIMITER.
 import { app } from './app'
 import { setLoginLimiter } from './auth'
 import { setPublicLimiter } from './public-limit'
@@ -29,11 +29,11 @@ export default {
       if (!problems.length) {
         setDriver(d1Driver(env.DB))
         const limiter = env.LOGIN_LIMITER
-        if (limiter) setLoginLimiter(async (ip) => (await limiter.limit({ key: `login:${ip}` })).success)
+        if (limiter) setLoginLimiter(async (key) => (await limiter.limit({ key })).success)
         else console.warn('LOGIN_LIMITER binding missing: sign-in relies on the in-memory throttle only.')
         const publicLimiter = env.PUBLIC_LIMITER
         if (publicLimiter) {
-          setPublicLimiter(async (ip, cost) => (await publicLimiter.limit({ key: `public:${ip}`, delta: cost })).success)
+          setPublicLimiter(async (key, cost) => (await publicLimiter.limit({ key, delta: cost })).success)
         } else console.warn('PUBLIC_LIMITER binding missing: visitors are not rate limited.')
       }
     }
