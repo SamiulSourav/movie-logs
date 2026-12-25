@@ -35,7 +35,7 @@ Vitest runs the app in-process against an in-memory SQLite database and a fake T
 - `test/api.test.ts`: every endpoint, including what visitors can and can't reach, sign-up and sign-in, sessions, privacy between accounts, the admin's powers, rate limits, validation, and TMDB failures.
 - `test/suggest.test.ts`: the free suggestion ranking.
 - `test/config.test.ts`: settings validation.
-- `test/migrations.test.ts`: the accounts migration on a database that already has data (it all goes to the admin).
+- `test/migrations.test.ts`: migrations on a database that already has data: accounts (0004; it all goes to the admin) and runtimes (0005).
 
 ## Endpoints
 
@@ -49,8 +49,8 @@ Browsing is public; anything that saves needs the session cookie ("Sign in" colu
 | `GET /api/movies/:id` | no | `MovieDetails`, 404 if TMDB doesn't have it |
 | `POST /api/recommendations` `{ mood?, count?, previous? }` | no | `RecommendationBatch` (below) |
 | `GET /api/recommendations/latest` | yes | The last saved `RecommendationBatch`, 404 before the first one |
-| `GET /api/library?status=wishlist\|watched` | yes | `LibraryEntry[]`, newest first |
-| `PUT /api/library/:id` `{ status, rating?, favorite?, notes?, watchedAt? }` | yes | `LibraryEntry`. Adds or updates; an omitted field keeps its saved value, `null` clears it. `favorite: true` needs `status: 'watched'` (400 otherwise), and moving to `wishlist` clears it |
+| `GET /api/library?status=wishlist\|watched` | yes | `LibraryEntry[]`, newest first. Each entry has `runtime` (minutes, or `null` when TMDB doesn't know it). Movies saved before runtimes were stored get theirs from TMDB here, 20 per request, watched first |
+| `PUT /api/library/:id` `{ status, rating?, favorite?, notes?, watchedAt? }` | yes | `LibraryEntry`. Adds or updates; an omitted field keeps its saved value, `null` clears it. `favorite: true` needs `status: 'watched'` (400 otherwise), and moving to `wishlist` clears it. The first save stores the movie's details and runtime from TMDB; later saves reuse them |
 | `DELETE /api/library/:id` | yes | 204 |
 | `GET /api/auth/session` | no | `AuthSession` (`{ authenticated, user: { username, isAdmin } \| null }`) |
 | `POST /api/auth/signup` `{ username, password, turnstileToken }` | no | 201 `AuthSession` and sets the session cookie. Username 3–20 of `a-z 0-9 _` (stored lowercase; some names like `admin` are reserved), password 8–200 characters. 400 bad input or failed Turnstile check, 409 username taken, 503 if `TURNSTILE_SECRET_KEY` isn't set, 429 over the sign-up limit |

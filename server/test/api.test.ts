@@ -3,7 +3,7 @@ import { generateSignedCookie } from 'hono/cookie'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLoginLimiter } from '../src/auth'
 import { setPublicLimiter } from '../src/public-limit'
-import { users } from '../src/db'
+import { ADMIN_ID, users, type SqlDriver } from '../src/db'
 import {
   call,
   fakeTmdb,
@@ -21,15 +21,16 @@ import {
 
 const MOVIES: FakeMovie[] = [
   { id: 1, title: 'Arrival', genres: ['Science Fiction', 'Drama'], year: 2016 },
-  { id: 2, title: 'Interstellar', genres: ['Science Fiction'], year: 2014 },
-  { id: 3, title: 'Her', genres: ['Drama'], year: 2013 },
+  { id: 2, title: 'Interstellar', genres: ['Science Fiction'], year: 2014, runtime: 169 },
+  { id: 3, title: 'Her', genres: ['Drama'], year: 2013, runtime: 126 },
   { id: 10, title: 'Contact', genres: ['Science Fiction', 'Drama'], year: 1997 },
   { id: 11, title: 'Gravity', genres: ['Science Fiction', 'Thriller'], year: 2013 },
 ]
 
+let db: SqlDriver
 beforeAll(() => useTestConfig())
 beforeEach(() => {
-  useFreshDatabase()
+  db = useFreshDatabase()
   fakeTmdb({ movies: MOVIES, related: { 1: [10, 11], 2: [10, 11], 3: [10] } })
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -377,6 +378,93 @@ describe('library', () => {
     expect((await call('/api/library/1', { method: 'DELETE', cookie })).status).toBe(204)
     expect((await call('/api/library/1', { method: 'DELETE', cookie })).status).toBe(204) // already gone: same end state
     expect((await call('/api/library', { cookie })).body).toHaveLength(1)
+  })
+})
+
+describe('library runtimes (for the total watch time)', () => {
+  let cookie: string
+  beforeEach(async () => (cookie = await signIn()))
+  const put = (id: number, json: unknown) => call(`/api/library/${id}`, { method: 'PUT', json, cookie })
+  const runtimes = async () => {
+    const { status, body } = await call('/api/library', { cookie })
+    expect(status).toBe(200)
+    return Object.fromEntries((body as { tmdbId: number; runtime: number | null }[]).map((e) => [e.tmdbId, e.runtime]))
+  }
+  // How migration 0005 leaves the rows saved before it: no runtime, not looked up yet.
+  const forgetRuntimes = () => db.run('UPDATE library_entries SET runtime = NULL, runtime_checked = 0')
+  const detailCalls = (fetchMock: ReturnType<typeof fakeTmdb>) =>
+    fetchMock.mock.calls.filter(([u]) => /\/movie\/\d+$/.test(new URL(String(u)).pathname)).length
+
+  it('stores the runtime from TMDB on the first save (null when TMDB doesn’t know it) and reuses it after', async () => {
+    expect((await put(2, { status: 'watched' })).body.runtime).toBe(169)
+    expect((await put(1, { status: 'watched' })).body.runtime).toBeNull()
+
+    const fetchMock = fakeTmdb({ movies: MOVIES })
+    expect((await put(2, { status: 'watched', rating: 4 })).body.runtime).toBe(169)
+    expect((await put(1, { status: 'watched', rating: 4 })).body.runtime).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await runtimes()).toEqual({ 1: null, 2: 169 })
+  })
+
+  it('looks up, once, the runtimes of movies saved before runtimes were stored', async () => {
+    await put(1, { status: 'watched' })
+    await put(2, { status: 'watched' })
+    await put(3, { status: 'wishlist' })
+    await forgetRuntimes()
+
+    expect(await runtimes()).toEqual({ 1: null, 2: 169, 3: 126 })
+    const fetchMock = fakeTmdb({ movies: MOVIES })
+    expect(await runtimes()).toEqual({ 1: null, 2: 169, 3: 126 })
+    expect(fetchMock).not.toHaveBeenCalled() // including movie 1, whose runtime TMDB doesn't know
+  })
+
+  it('gets the runtime when a movie saved before runtimes were stored is saved again, keeping its cached details', async () => {
+    await put(2, { status: 'wishlist' })
+    await forgetRuntimes()
+    const { body } = await put(2, { status: 'watched' })
+    expect(body).toMatchObject({ status: 'watched', runtime: 169, movie: { title: 'Interstellar' } })
+  })
+
+  it('stops asking about a movie TMDB no longer has, and retries other failures next time', async () => {
+    await put(2, { status: 'watched' })
+    await put(3, { status: 'watched' })
+    await forgetRuntimes()
+
+    fakeTmdb({ movies: MOVIES.filter((m) => m.id !== 2) }) // TMDB deleted movie 2
+    expect(await runtimes()).toEqual({ 2: null, 3: 126 })
+
+    await forgetRuntimes()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    fakeTmdb({ movies: MOVIES, fail: { status: 500 } })
+    expect(await runtimes()).toEqual({ 2: null, 3: null }) // the library still lists
+    expect(logged.mock.calls.filter(([msg]) => String(msg).includes('trying again next time'))).toHaveLength(2)
+    logged.mockRestore()
+
+    fakeTmdb({ movies: MOVIES })
+    expect(await runtimes()).toEqual({ 2: 169, 3: 126 })
+  })
+
+  it('looks up at most 20 movies per listing, watched ones first', async () => {
+    const add = (id: number, status: string) =>
+      db.run(
+        `INSERT INTO library_entries (user_id, tmdb_id, status, updated_at, movie) VALUES (?, ?, ?, '2026-01-01', '{}')`,
+        [ADMIN_ID, id, status],
+      )
+    for (let id = 100; id < 120; id++) await add(id, 'wishlist') // TMDB doesn't have these
+    await add(2, 'watched')
+    await add(3, 'watched')
+
+    let fetchMock = fakeTmdb({ movies: MOVIES })
+    const first = await runtimes()
+    expect(detailCalls(fetchMock)).toBe(20)
+    expect([first[2], first[3]]).toEqual([169, 126])
+
+    fetchMock = fakeTmdb({ movies: MOVIES })
+    await runtimes()
+    expect(detailCalls(fetchMock)).toBe(2)
+    fetchMock = fakeTmdb({ movies: MOVIES })
+    await runtimes()
+    expect(detailCalls(fetchMock)).toBe(0)
   })
 })
 

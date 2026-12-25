@@ -26,6 +26,7 @@ export interface FakeMovie {
   voteAverage?: number
   voteCount?: number
   adult?: boolean
+  runtime?: number // minutes; TMDB sends 0 when it doesn't know
 }
 
 export function useTestConfig(overrides: Record<string, string> = {}) {
@@ -40,9 +41,11 @@ export function useTestConfig(overrides: Record<string, string> = {}) {
   if (problems.length) throw new Error(problems.join(' '))
 }
 
-/** A new empty database with the migrations applied. */
+/** A new empty database with the migrations applied. Returns it, for tests that need raw SQL. */
 export function useFreshDatabase() {
-  setDriver(sqliteDriver(':memory:'))
+  const db = sqliteDriver(':memory:')
+  setDriver(db)
+  return db
 }
 
 const asTmdb = (m: FakeMovie) => ({
@@ -102,7 +105,7 @@ export function fakeTmdb(options: {
       return json({
         ...asTmdb(mv),
         genres: mv.genres.map((name) => ({ id: GENRES[name], name })),
-        runtime: 0,
+        runtime: mv.runtime ?? 0,
         tagline: '',
         credits: { cast: [{ name: 'B', order: 1 }, { name: 'A', order: 0 }], crew: [{ name: 'Dir', job: 'Director' }] },
       })
@@ -176,5 +179,6 @@ export function entry(
     watchedAt: null,
     updatedAt,
     movie: { tmdbId: id, title, year: 2010, posterPath: null, overview: '', genres },
+    runtime: null,
   }
 }

@@ -34,6 +34,8 @@ interface EntryRow {
   watched_at: string | null
   updated_at: string
   movie: string
+  runtime: number | null
+  runtime_checked: number // 0 until TMDB has been asked (rows saved before migration 0005)
 }
 
 const toEntry = (row: EntryRow): LibraryEntry => ({
@@ -45,6 +47,7 @@ const toEntry = (row: EntryRow): LibraryEntry => ({
   watchedAt: row.watched_at,
   updatedAt: row.updated_at,
   movie: JSON.parse(row.movie) as MovieSummary,
+  runtime: row.runtime,
 })
 
 export const ADMIN_ID = 1 // created by migrations/0004_accounts.sql
@@ -152,13 +155,40 @@ export const library = {
     const row = await sql().first<{ n: number }>('SELECT COUNT(*) AS n FROM library_entries WHERE user_id = ?', [userId])
     return row?.n ?? 0
   },
+  /** Whether TMDB has been asked for this entry's runtime (false for rows saved before migration 0005). */
+  async runtimeChecked(userId: number, tmdbId: number): Promise<boolean> {
+    const row = await sql().first<{ runtime_checked: number }>(
+      'SELECT runtime_checked FROM library_entries WHERE user_id = ? AND tmdb_id = ?',
+      [userId, tmdbId],
+    )
+    return row?.runtime_checked === 1
+  },
+  /** Movies whose runtime hasn't been looked up yet, watched ones first. */
+  async missingRuntimes(userId: number, limit: number): Promise<number[]> {
+    const rows = await sql().all<{ tmdb_id: number }>(
+      `SELECT tmdb_id FROM library_entries WHERE user_id = ? AND runtime_checked = 0
+       ORDER BY status = 'watched' DESC, updated_at DESC LIMIT ?`,
+      [userId, limit],
+    )
+    return rows.map((r) => r.tmdb_id)
+  },
+  async setRuntime(userId: number, tmdbId: number, runtime: number | null): Promise<void> {
+    await sql().run('UPDATE library_entries SET runtime = ?, runtime_checked = 1 WHERE user_id = ? AND tmdb_id = ?', [
+      runtime,
+      userId,
+      tmdbId,
+    ])
+  },
+  /** Saves the entry; its `runtime` must come from TMDB (so the row counts as checked). */
   async save(userId: number, entry: LibraryEntry): Promise<LibraryEntry> {
     await sql().run(
-      `INSERT INTO library_entries (user_id, tmdb_id, status, rating, favorite, notes, watched_at, updated_at, movie)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO library_entries
+         (user_id, tmdb_id, status, rating, favorite, notes, watched_at, updated_at, movie, runtime, runtime_checked)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
        ON CONFLICT (user_id, tmdb_id) DO UPDATE SET
          status = excluded.status, rating = excluded.rating, favorite = excluded.favorite, notes = excluded.notes,
-         watched_at = excluded.watched_at, updated_at = excluded.updated_at, movie = excluded.movie`,
+         watched_at = excluded.watched_at, updated_at = excluded.updated_at, movie = excluded.movie,
+         runtime = excluded.runtime, runtime_checked = 1`,
       [
         userId,
         entry.tmdbId,
@@ -169,6 +199,7 @@ export const library = {
         entry.watchedAt,
         entry.updatedAt,
         JSON.stringify(entry.movie),
+        entry.runtime,
       ],
     )
     return entry

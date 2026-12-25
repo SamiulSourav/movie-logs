@@ -17,3 +17,10 @@ export function formatRuntime(minutes: number | null): string | null {
   const m = minutes % 60
   return h ? `${h}h ${m}m` : `${m}m`
 }
+
+/** A total watch time in hours and minutes: "0m", "45m", "2h 0m", "1,234h 5m". */
+export function formatWatchTime(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h ? `${h.toLocaleString('en-US')}h ${m}m` : `${m}m`
+}

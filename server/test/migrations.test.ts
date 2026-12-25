@@ -1,4 +1,4 @@
-// The accounts migration (0004) on a database that already has data, like the live one.
+// Migrations that change tables on a database that already has data, like the live one.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -70,5 +70,34 @@ describe('0004_accounts', () => {
     expect(() => add('watched', 6, 0)).toThrow(/CHECK/)
     expect(() => add('wishlist', null, 1)).toThrow(/CHECK/)
     expect(() => add('watched', 5, 1)).not.toThrow()
+  })
+})
+
+describe('0005_library_runtime', () => {
+  const withAccounts = () => {
+    const db = beforeAccounts()
+    apply(db, '0004_accounts.sql')
+    return db
+  }
+
+  it('keeps every saved movie, with no runtime yet and marked to be looked up', () => {
+    const db = withAccounts()
+    const before = db.prepare('SELECT * FROM library_entries ORDER BY tmdb_id').all()
+    apply(db, '0005_library_runtime.sql')
+    expect(db.prepare('SELECT * FROM library_entries ORDER BY tmdb_id').all()).toEqual(
+      before.map((row) => ({ ...(row as object), runtime: null, runtime_checked: 0 })),
+    )
+  })
+
+  it('accepts only positive runtimes and a 0/1 checked flag', () => {
+    const db = withAccounts()
+    apply(db, '0005_library_runtime.sql')
+    const set = (runtime: number | null, checked: number) =>
+      db.prepare('UPDATE library_entries SET runtime = ?, runtime_checked = ? WHERE tmdb_id = 329865').run(runtime, checked)
+    expect(() => set(0, 1)).toThrow(/CHECK/)
+    expect(() => set(-5, 1)).toThrow(/CHECK/)
+    expect(() => set(116, 2)).toThrow(/CHECK/)
+    expect(() => set(116, 1)).not.toThrow()
+    expect(() => set(null, 1)).not.toThrow()
   })
 })
