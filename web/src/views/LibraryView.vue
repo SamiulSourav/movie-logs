@@ -9,6 +9,7 @@ import StatusToggle from '@/components/StatusToggle.vue'
 import { useLibraryStore } from '@/stores/library'
 import { MIN_RATINGS } from '@/stores/recommendations'
 import type { LibraryStatus } from '@/types'
+import { formatWatchTime } from '@/utils/tmdb'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +23,8 @@ const items = computed(() => {
   return favoritesOnly.value ? library.favorites : library.watched
 })
 const ratingsNeeded = computed(() => Math.max(0, MIN_RATINGS - library.ratedCount))
+const watchTime = computed(() => formatWatchTime(library.watchedMinutes))
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 function toggleFavoritesOnly() {
   router.replace({ query: favoritesOnly.value ? { tab: 'watched' } : { tab: 'watched', favorites: '1' } })
@@ -49,6 +52,15 @@ function toggleFavoritesOnly() {
     </div>
 
     <template v-else>
+      <p v-if="tab === 'watched' && library.watched.length" class="watch-time">
+        <span class="watch-time__label">Total watch time</span>
+        <strong class="watch-time__value">{{ watchTime }}</strong>
+        <span class="watch-time__detail">
+          across {{ plural(library.watched.length, 'movie', 'movies') }}<template v-if="library.watchedWithoutRuntime">
+            · not counting {{ plural(library.watchedWithoutRuntime, 'movie', 'movies') }} with no runtime on TMDB</template>
+        </span>
+      </p>
+
       <div v-if="tab === 'watched' && library.watched.length" class="toolbar">
         <p v-if="ratingsNeeded" class="notice">
           Rate {{ ratingsNeeded }} more {{ ratingsNeeded === 1 ? 'movie' : 'movies' }} to unlock suggestions.
@@ -107,7 +119,7 @@ function toggleFavoritesOnly() {
 .tab:hover { color: var(--ink); }
 .tab--active { color: var(--ink); border-bottom-color: var(--marquee); }
 .tab__count { font-weight: 400; margin-left: 0.25rem; }
-.toolbar { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; justify-content: space-between; margin: -0.75rem 0 2rem; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; justify-content: space-between; margin: 0 0 2rem; }
 .filter {
   display: inline-flex; align-items: center; gap: 0.375rem;
   font: inherit; font-weight: 600; font-size: 0.875rem; line-height: 1.2;
@@ -118,4 +130,8 @@ function toggleFavoritesOnly() {
 .filter--on, .filter--on:hover { color: var(--velvet); border-color: currentColor; }
 .watched-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .hint { margin: -0.75rem 0 2rem; }
+.watch-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin: -0.75rem 0 1.75rem; }
+.watch-time__label { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.watch-time__value { font-size: 1.75rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.watch-time__detail { color: var(--muted); font-size: 0.9375rem; }
 </style>

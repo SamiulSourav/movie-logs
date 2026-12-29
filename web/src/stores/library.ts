@@ -10,6 +10,9 @@ type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 const byRecent = (a: LibraryEntry, b: LibraryEntry) => b.updatedAt.localeCompare(a.updatedAt)
 const byWatched = (a: LibraryEntry, b: LibraryEntry) =>
   (b.watchedAt ?? b.updatedAt).localeCompare(a.watchedAt ?? a.updatedAt)
+// The movie's runtime when the caller passed full details (the movie page does), for the optimistic entry.
+const runtimeOf = (movie: MovieSummary) =>
+  'runtime' in movie && typeof movie.runtime === 'number' && movie.runtime > 0 ? movie.runtime : null
 
 export const useLibraryStore = defineStore('library', () => {
   const entries = ref<Record<number, LibraryEntry>>({})
@@ -22,6 +25,9 @@ export const useLibraryStore = defineStore('library', () => {
   const watched = computed(() => all.value.filter((e) => e.status === 'watched').sort(byWatched))
   const favorites = computed(() => watched.value.filter((e) => e.favorite))
   const ratedCount = computed(() => all.value.filter((e) => e.rating !== null).length)
+  // Total watch time: every watched movie's runtime, in minutes. Movies TMDB has no runtime for add nothing.
+  const watchedMinutes = computed(() => watched.value.reduce((sum, e) => sum + (e.runtime ?? 0), 0))
+  const watchedWithoutRuntime = computed(() => watched.value.filter((e) => e.runtime === null).length)
 
   function entryFor(tmdbId: number): LibraryEntry | null {
     return entries.value[tmdbId] ?? null
@@ -53,6 +59,7 @@ export const useLibraryStore = defineStore('library', () => {
       watchedAt: input.watchedAt !== undefined ? input.watchedAt : (prev?.watchedAt ?? null),
       updatedAt: new Date().toISOString(),
       movie: toSummary(movie),
+      runtime: prev?.runtime ?? runtimeOf(movie),
     }
     try {
       const saved = await upsertLibraryEntry(movie.tmdbId, input)
@@ -111,7 +118,7 @@ export const useLibraryStore = defineStore('library', () => {
 
   return {
     entries, loadState, loadError, actionError,
-    wishlist, watched, favorites, ratedCount,
+    wishlist, watched, favorites, ratedCount, watchedMinutes, watchedWithoutRuntime,
     entryFor, fetchAll, addToWishlist, markWatched, rate, toggleFavorite, saveNotes, remove, dismissError,
   }
 })

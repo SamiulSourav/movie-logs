@@ -75,6 +75,7 @@ export const mockApi = {
       watchedAt: input.watchedAt !== undefined ? input.watchedAt : (prev?.watchedAt ?? null),
       updatedAt: new Date().toISOString(),
       movie: toSummary(findMovie(tmdbId)),
+      runtime: findMovie(tmdbId).runtime,
     }
     library.set(tmdbId, entry)
     return entry

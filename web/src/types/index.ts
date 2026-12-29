@@ -28,6 +28,7 @@ export interface LibraryEntry {
   watchedAt: string | null // ISO date
   updatedAt: string // ISO date
   movie: MovieSummary // cached on the server so the library needs no TMDB calls
+  runtime: number | null // minutes, from TMDB; null when TMDB doesn't know it (or hasn't been asked yet)
 }
 
 export interface LibraryEntryInput {
